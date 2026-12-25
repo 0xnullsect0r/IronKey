@@ -30,7 +30,7 @@ jobs:
       # Cargo.lock is committed; --locked is not used so dependabot bumps can land.
       # Cache keys hash Cargo.toml.
       - name: Cache Cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -40,7 +40,7 @@ jobs:
             ${{ runner.os }}-cargo-registry-
 
       - name: Cache build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: target
           key: ${{ runner.os }}-cargo-ci-${{ hashFiles('**/Cargo.toml') }}
