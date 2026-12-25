@@ -1,0 +1,152 @@
+# Changelog
+
+All notable changes to IronKey are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-12-24
+
+This release turns IronKey from a mount/clone/inspect toolkit into a full
+recovery platform, relicenses the project, and folds in the boot/build
+reliability work that accumulated since 1.0.2. Several recovery capabilities
+shell out to external tools and are best-effort by nature; see the notes below.
+
+### Changed
+
+- **Relicensed from MIT to AGPL-3.0-or-later.** `LICENSE`, the workspace
+  `license` field, crate manifests, and the README badge all reflect
+  AGPL-3.0-or-later.
+- `os/build.sh` now installs the full forensic/recovery toolset (filesystem,
+  imaging, diagnostics, encryption, carving/forensics, bootloader, and system
+  utilities) in a single atomic chroot `apt-get` step, replacing the previous
+  minimal `cage`/`zsh` install. Added `chntpw` (Windows password reset),
+  `kexec-tools` (boot an installed OS without rebooting), and `os-prober`
+  (detect installed OSes).
+- Best-effort install of `zfsutils-linux` from Debian `contrib` (the contrib
+  apt source is removed again before the final image is built), and best-effort
+  fetch of prebuilt Rust-native CLIs that are not packaged in bookworm
+  (`eza`, `starship`, `btm`, `dust`, `procs`, `ouch`, `xcp`). Both blocks are
+  non-fatal: a missing tool falls back to its coreutils counterpart.
+- README rewritten to describe the recovery capabilities, add a responsible-use
+  / legal notice, and point documentation at `www.aricummings.com/ironkey`.
+
+### Added
+
+- **Forensic integrity**: streaming SHA-256 + MD5 evidence hashing
+  (`ironkey_recovery::evidence`); ddrescue acquisitions write
+  `<image>.hashes.txt` with source/image MATCH verification; `extract_all`
+  writes `MANIFEST.sha256` / `MANIFEST.md5` (`sha256sum -c` compatible).
+- **Audit log**: append-only JSON-lines operation log (`/var/log/ironkey`,
+  override with `IRONKEY_AUDIT_DIR`) with an "Export audit log" action, since
+  the live OS is stateless.
+- **Password reset safety**: SAM, SYSTEM and `/etc/shadow` are backed up to
+  `<file>.ironkey-backup-<UTC>` before any change; the UI requires typing
+  CONFIRM first.
+- **Wipe and Clone are wired up**: both were placeholders. Wipe (wipefs + zero
+  fill) and Clone (ddrescue with mapfile, dd fallback) now run in the
+  background behind a typed-CONFIRM gate and refuse mounted or overlapping
+  targets. Format and New Table also run off the UI thread.
+- LUKS volumes open with `cryptsetup --readonly` when mounted read-only.
+
+### Added (recovery platform)
+
+- **`ironkey-recovery` crate** — a typed Rust API wrapping recovery tooling,
+  with the external/kernel paths gated behind `#[cfg(target_os = "linux")]` and
+  pure helpers unit-tested on all platforms:
+  - `pwreset` — clear a Windows local-account password via `chntpw` on a mounted
+    SAM/SYSTEM hive (list + clear), and reset/clear Linux account passwords via
+    `chroot` + `chpasswd` or by editing `/etc/shadow`.
+  - `recover` — file recovery / carving wrappers driving `ddrescue`, `testdisk`,
+    `photorec`, and `foremost`, with `ddrescue` progress parsing.
+  - `extract` — "extract-all": copy every file from a mounted read-only volume
+    to a destination directory with byte-level progress (pure `std::fs` +
+    `walkdir`, no external tools or root required).
+  - `bootos` — detect installed operating systems via `os-prober` and a
+    best-effort `kexec` boot of a chosen Linux install. (Automatic kexec of
+    arbitrary installs is inherently best-effort; Windows/macOS cannot be
+    kexec'd and must be chainloaded by firmware.)
+- **Recovery UI panel** (`ironkey-ui/src/panels/recovery.rs`) wired into the
+  app, exposing OS detection + boot, password reset, file carving, and
+  extract-all.
+- **GRUB "Boot an installed operating system (host disk)" submenu** that
+  chainloads a host's Windows Boot Manager (UEFI), common Linux EFI stubs
+  (debian/ubuntu/fedora/arch + fallback `BOOTX64.EFI`), the first/second disk
+  via BIOS/legacy chainload, and UEFI firmware setup. IronKey remains the
+  default entry; nothing here boots automatically.
+- `SECURITY.md` with a security policy and a responsible-use / legal notice for
+  the imaging, carving, decryption, and password-reset capabilities.
+- New unit tests for the `ironkey-recovery` modules (argument builders, output
+  parsers, progress maths, hive/shadow helpers) and for the new drive-operation
+  safety validation.
+
+### Fixed
+
+- **Drive-operation safety hardening** (`ironkey-drives/src/ops.rs`): a pure,
+  unit-tested `is_valid_device_path` check that rejects non-`/dev/` paths, the
+  bare `/dev/` directory, path traversal (`..`), NUL bytes, and node names that
+  could be mistaken for command-line options, applied before destructive
+  operations.
+- **`write-usb.sh` safety hardening**: ISO existence/size/`.sha256` checksum
+  verification before flashing; refusal to write to the running system's disks
+  (resolving LVM/LUKS/RAID stacks down to physical disks) or to mounted
+  targets; and a removable-media guard with an explicit `--allow-internal`
+  override (which still does not override the mounted/system-disk refusal).
+
+### Removed
+
+- Retired the in-repo GitHub Pages site (`docs/` HTML/CSS/JS and the
+  `pages.yml` workflow) in favor of `www.aricummings.com/ironkey`.
+- Removed a stray `IMG_0043.heic` from the repository root.
+
+### Fixed (boot & build reliability, accumulated since 1.0.2)
+
+- Resolved kernel panic on Debian bookworm by using `/usr/lib/systemd/systemd`
+  as `init`, and regenerated the initramfs with live-boot hooks.
+- Split `debootstrap` from the chroot `apt-get` step to guarantee the `systemd`
+  binary is present.
+- Eliminated the `zsh` conffile prompt that could abort the Docker chroot build
+  (three-layer `--force-confold`/`--force-confdef` approach).
+- Fixed firmware warnings and improved initramfs USB driver support.
+- Fixed GRUB video-mode error and other GRUB / live-boot failures; improved
+  QEMU-based testing.
+- `write-usb.sh` can build from source and then flash in one command; added
+  `--arch=amd64` to `debootstrap` and auto-use of Docker on non-Debian hosts
+  (e.g. Arch/CachyOS).
+
+## [1.0.2] - 2026-05-06
+
+### Fixed
+
+- Included `linux-image-amd64` and `initramfs-tools` in the `debootstrap` stage
+  so the built image has a bootable kernel and initramfs.
+
+## [1.0.1] - 2026-05-06
+
+### Fixed
+
+- Resolved a "cargo not found" failure in the release CI workflow.
+
+## [1.0.0] - 2026-05-06
+
+Initial release.
+
+### Added
+
+- Rust workspace for a bootable USB forensics / drive-recovery OS that boots
+  directly into a fullscreen three-panel application (no desktop environment,
+  no login screen): drives, file browser, and terminal.
+- OS build layer (`os/`) with Debian-based rootfs build, GRUB configuration, a
+  tools manifest, and a `cage` Wayland kiosk compositor.
+- Drive features: mounting of LUKS, NTFS, APFS, and BitLocker volumes, SMART
+  diagnostics, drive clone/wipe, filesystem browsing/inspection, and a zsh
+  terminal.
+- UI "Phase 2" features: PTY auto-spawn, partition bar, file viewer, INFO and
+  NEW TABLE modals, keyboard shortcuts, file operations, and disk I/O stats.
+- `write-usb.sh` for flashing the image to a USB device.
+- GitHub Pages documentation site and a release CI workflow.
+
+[1.1.0]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.0
+[1.0.2]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.0.2
+[1.0.1]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.0.1
+[1.0.0]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.0.0

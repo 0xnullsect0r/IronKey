@@ -13,6 +13,7 @@ use ironkey_drives::{DriveInfo, PartitionInfo, SmartData};
 use ironkey_terminal::TerminalState;
 use sysinfo::System;
 
+use crate::disk_ops::{self, CloneTarget, DiskOpEvent};
 use crate::io_stats::{DiskStats, format_rate};
 use crate::theme;
 
@@ -25,6 +26,7 @@ pub enum PaneKind {
     Drives,
     Browser,
     Terminal,
+    Recovery,
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -85,6 +87,30 @@ pub enum Modal {
         device: String,
         confirm_text: String,
     },
+    /// Secure wipe confirmation (typed CONFIRM)
+    Wipe {
+        device: String,
+        confirm_text: String,
+    },
+    /// Clone selected partition to a device or image file (typed CONFIRM)
+    Clone {
+        source: String,
+        dest: String,
+        confirm_text: String,
+        error: Option<String>,
+    },
+    /// Password reset confirmation (typed CONFIRM)
+    PasswordReset {
+        action: PwResetAction,
+        confirm_text: String,
+    },
+}
+
+/// A pending password-reset action awaiting typed confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PwResetAction {
+    ClearWindows { username: String },
+    ResetLinux { username: String, new_password: Option<String> },
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -113,10 +139,13 @@ pub enum Message {
     InfoSelected,
     NewTableSelected,
     SmartLoaded(String, Option<SmartData>),
+    /// Progress / completion of a background disk operation.
+    DiskOp(DiskOpEvent),
     // Modal
     ModalConfirmTextChanged(String),
     ModalPassphraseChanged(String),
     ModalFsTypeChanged(ironkey_drives::ops::FormatFsType),
+    ModalCloneDestChanged(String),
     ModalConfirm,
     ModalCancel,
     // Browser panel
@@ -150,6 +179,23 @@ pub enum Message {
     // System
     ShutdownRequested,
     RebootRequested,
+    // Recovery panel
+    RecoveryMountChanged(String),
+    RecoveryDestChanged(String),
+    RecoveryUsernameChanged(String),
+    RecoveryPasswordChanged(String),
+    RecoveryDetectOs,
+    RecoveryOsDetected(Vec<ironkey_recovery::DetectedOs>),
+    RecoveryBootOs(usize),
+    RecoveryListWinAccounts,
+    RecoveryWinAccountsLoaded(Vec<ironkey_recovery::WindowsAccount>),
+    RecoveryClearWinPassword(String),
+    RecoveryResetLinuxPassword,
+    RecoveryCarve(ironkey_recovery::CarveTool),
+    RecoveryExtract,
+    RecoveryExportAudit,
+    /// Terminal status from a finished recovery op (busy=false, message).
+    RecoveryOpFinished(String),
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -198,6 +244,20 @@ pub struct IronKeyApp {
 
     // Modal overlay
     modal: Option<Modal>,
+
+    // Background disk operation (wipe/clone/format/new table)
+    disk_busy: bool,
+    disk_status: String,
+
+    // Recovery panel
+    recovery_mount: String,
+    recovery_dest: String,
+    recovery_username: String,
+    recovery_password: String,
+    recovery_os_list: Vec<ironkey_recovery::DetectedOs>,
+    recovery_win_accounts: Vec<ironkey_recovery::WindowsAccount>,
+    recovery_status: String,
+    recovery_busy: bool,
 }
 
 impl IronKeyApp {
@@ -206,7 +266,11 @@ impl IronKeyApp {
         // Build the three-panel pane grid
         let (mut panes, drives_pane) = pane_grid::State::new(PaneKind::Drives);
         if let Some((browser_pane, _)) = panes.split(Axis::Vertical, drives_pane, PaneKind::Browser) {
-            let _ = panes.split(Axis::Vertical, browser_pane, PaneKind::Terminal);
+            if let Some((terminal_pane, _)) =
+                panes.split(Axis::Vertical, browser_pane, PaneKind::Terminal)
+            {
+                let _ = panes.split(Axis::Vertical, terminal_pane, PaneKind::Recovery);
+            }
         }
 
         let mut sys = System::new_all();
@@ -249,6 +313,16 @@ impl IronKeyApp {
             disk_write_bps: 0,
             prev_diskstats: Some(DiskStats::read()),
             modal: None,
+            disk_busy: false,
+            disk_status: String::new(),
+            recovery_mount: String::new(),
+            recovery_dest: String::new(),
+            recovery_username: String::new(),
+            recovery_password: String::new(),
+            recovery_os_list: Vec::new(),
+            recovery_win_accounts: Vec::new(),
+            recovery_status: String::new(),
+            recovery_busy: false,
         };
 
         // Load initial drives
@@ -277,7 +351,8 @@ impl IronKeyApp {
                 self.focused_pane = match self.focused_pane {
                     PaneKind::Drives => PaneKind::Browser,
                     PaneKind::Browser => PaneKind::Terminal,
-                    PaneKind::Terminal => PaneKind::Drives,
+                    PaneKind::Terminal => PaneKind::Recovery,
+                    PaneKind::Recovery => PaneKind::Drives,
                 };
                 Task::none()
             }
@@ -392,25 +467,75 @@ impl IronKeyApp {
             }
 
             Message::CloneSelected => {
-                self.modal = Some(Modal::Confirm {
-                    title: "Clone Partition".to_string(),
-                    message: "Select a destination partition or image file in the terminal, then \
-                              use: dd if=/dev/SOURCE of=/dev/DEST bs=4M status=progress"
-                        .to_string(),
-                });
+                if let Some(dev) = self.selected_partition.clone() {
+                    if self.disk_busy {
+                        self.disk_status = "Another disk operation is running".to_string();
+                        return Task::none();
+                    }
+                    self.modal = Some(Modal::Clone {
+                        source: dev,
+                        dest: String::new(),
+                        confirm_text: String::new(),
+                        error: None,
+                    });
+                }
                 Task::none()
             }
 
             Message::WipeSelected => {
-                if let Some(ref dev) = self.selected_partition.clone() {
-                    self.modal = Some(Modal::Confirm {
-                        title: "⚠ Wipe Partition".to_string(),
-                        message: format!(
-                            "Securely wipe /dev/{}? This is IRREVERSIBLE.\n\
-                             All data will be permanently destroyed.",
-                            dev
-                        ),
+                if let Some(dev) = self.selected_partition.clone() {
+                    if self.disk_busy {
+                        self.disk_status = "Another disk operation is running".to_string();
+                        return Task::none();
+                    }
+                    if let Some(mp) = self.mount_of(&dev) {
+                        self.disk_status =
+                            format!("Refusing to wipe /dev/{}: mounted at {}", dev, mp);
+                        return Task::none();
+                    }
+                    self.modal = Some(Modal::Wipe {
+                        device: dev,
+                        confirm_text: String::new(),
                     });
+                }
+                Task::none()
+            }
+
+            Message::DiskOp(event) => {
+                match event {
+                    DiskOpEvent::Progress { fraction, rate_bps, eta_secs } => {
+                        if let Some(Modal::Progress {
+                            ref mut progress,
+                            ref mut speed_bps,
+                            eta_secs: ref mut eta,
+                            ..
+                        }) = self.modal
+                        {
+                            *progress = fraction;
+                            *speed_bps = rate_bps;
+                            *eta = eta_secs;
+                        }
+                    }
+                    DiskOpEvent::Finished(result) => {
+                        self.disk_busy = false;
+                        self.disk_status = match result {
+                            Ok(msg) => {
+                                log::info!("{}", msg);
+                                msg
+                            }
+                            Err(e) => {
+                                log::error!("Disk operation failed: {}", e);
+                                format!("Error: {}", e)
+                            }
+                        };
+                        if matches!(self.modal, Some(Modal::Progress { .. })) {
+                            self.modal = None;
+                        }
+                        return Task::perform(
+                            async { ironkey_drives::enumerate_drives().unwrap_or_default() },
+                            Message::DrivesLoaded,
+                        );
+                    }
                 }
                 Task::none()
             }
@@ -465,6 +590,9 @@ impl IronKeyApp {
                 match &mut self.modal {
                     Some(Modal::Format { ref mut confirm_text, .. }) => *confirm_text = s,
                     Some(Modal::NewTable { ref mut confirm_text, .. }) => *confirm_text = s,
+                    Some(Modal::Wipe { ref mut confirm_text, .. }) => *confirm_text = s,
+                    Some(Modal::Clone { ref mut confirm_text, .. }) => *confirm_text = s,
+                    Some(Modal::PasswordReset { ref mut confirm_text, .. }) => *confirm_text = s,
                     _ => {}
                 }
                 Task::none()
@@ -484,31 +612,119 @@ impl IronKeyApp {
                 Task::none()
             }
 
+            Message::ModalCloneDestChanged(s) => {
+                if let Some(Modal::Clone { ref mut dest, ref mut error, .. }) = self.modal {
+                    *dest = s;
+                    *error = None;
+                }
+                Task::none()
+            }
+
             Message::ModalConfirm => {
                 if let Some(modal) = self.modal.take() {
                     match modal {
                         Modal::Format { device, confirm_text, fs_type } => {
-                            if confirm_text == "CONFIRM" {
-                                let path = std::path::PathBuf::from(format!("/dev/{}", device));
-                                let opts = ironkey_drives::ops::FormatOpts { fs_type, label: None };
-                                if let Err(e) = ironkey_drives::ops::format_partition(&path, &opts) {
-                                    log::error!("Format failed: {}", e);
-                                }
+                            if !disk_ops::is_confirmed(&confirm_text) {
+                                self.modal = Some(Modal::Format { device, confirm_text, fs_type });
+                                return Task::none();
                             }
+                            if let Some(mp) = self.mount_of(&device) {
+                                self.disk_status =
+                                    format!("Refusing to format /dev/{}: mounted at {}", device, mp);
+                                return Task::none();
+                            }
+                            let path = std::path::PathBuf::from(format!("/dev/{}", device));
+                            let label = format!("Formatting {} as {}", path.display(), fs_type.display_name());
+                            return self.start_disk_op(label, false, move |_| {
+                                let opts = ironkey_drives::ops::FormatOpts { fs_type, label: None };
+                                ironkey_drives::ops::format_partition(&path, &opts)?;
+                                Ok(format!("Formatted {} as {}", path.display(), opts.fs_type.display_name()))
+                            });
                         }
                         Modal::NewTable { device, confirm_text } => {
-                            if confirm_text == "CONFIRM" {
-                                log::info!("Would create new GPT on /dev/{}", device);
-                                // parted /dev/<device> mklabel gpt
-                                let status = std::process::Command::new("parted")
-                                    .args(["--script", &format!("/dev/{}", device), "mklabel", "gpt"])
-                                    .status();
-                                match status {
-                                    Ok(s) if s.success() => log::info!("New GPT table created on /dev/{}", device),
-                                    Ok(s) => log::error!("parted failed: {}", s),
-                                    Err(e) => log::error!("parted error: {}", e),
+                            if !disk_ops::is_confirmed(&confirm_text) {
+                                self.modal = Some(Modal::NewTable { device, confirm_text });
+                                return Task::none();
+                            }
+                            if let Some(mounted) = self.drive_mounted_partition(&device) {
+                                self.disk_status = format!(
+                                    "Refusing to repartition /dev/{}: {} is mounted",
+                                    device, mounted
+                                );
+                                return Task::none();
+                            }
+                            let label = format!("Creating GPT table on /dev/{}", device);
+                            return self.start_disk_op(label, false, move |_| {
+                                disk_ops::run_new_table(&device)
+                            });
+                        }
+                        Modal::Wipe { device, confirm_text } => {
+                            if !disk_ops::is_confirmed(&confirm_text) {
+                                self.modal = Some(Modal::Wipe { device, confirm_text });
+                                return Task::none();
+                            }
+                            if let Some(mp) = self.mount_of(&device) {
+                                self.disk_status =
+                                    format!("Refusing to wipe /dev/{}: mounted at {}", device, mp);
+                                return Task::none();
+                            }
+                            let path = std::path::PathBuf::from(format!("/dev/{}", device));
+                            let label = format!("Wiping {}", path.display());
+                            return self.start_disk_op(label, true, move |sink| {
+                                disk_ops::run_wipe(&path, sink)
+                            });
+                        }
+                        Modal::Clone { source, dest, confirm_text, .. } => {
+                            if !disk_ops::is_confirmed(&confirm_text) {
+                                self.modal = Some(Modal::Clone { source, dest, confirm_text, error: None });
+                                return Task::none();
+                            }
+                            let src_mp = self.find_partition(&source).and_then(|p| match &p.status {
+                                ironkey_drives::PartitionStatus::Mounted(mp) => Some(mp.clone()),
+                                _ => None,
+                            });
+                            let target = match disk_ops::validate_clone_target(
+                                &source,
+                                &dest,
+                                src_mp.as_deref(),
+                            ) {
+                                Ok(t) => t,
+                                Err(e) => {
+                                    self.modal = Some(Modal::Clone { source, dest, confirm_text, error: Some(e) });
+                                    return Task::none();
+                                }
+                            };
+                            if let CloneTarget::Device(ref p) = target {
+                                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                                let in_use = self
+                                    .mount_of(&name)
+                                    .map(|mp| format!("/dev/{} is mounted at {}", name, mp))
+                                    .or_else(|| {
+                                        self.drive_mounted_partition(&name)
+                                            .map(|part| format!("{} on /dev/{} is mounted", part, name))
+                                    });
+                                if let Some(why) = in_use {
+                                    self.modal = Some(Modal::Clone {
+                                        source,
+                                        dest,
+                                        confirm_text,
+                                        error: Some(format!("Refusing: {}", why)),
+                                    });
+                                    return Task::none();
                                 }
                             }
+                            let size = self.find_partition(&source).map_or(0, |p| p.size_bytes);
+                            let label = format!("Cloning /dev/{} → {}", source, target.path().display());
+                            return self.start_disk_op(label, true, move |sink| {
+                                disk_ops::run_clone(&source, size, &target, sink)
+                            });
+                        }
+                        Modal::PasswordReset { action, confirm_text } => {
+                            if !disk_ops::is_confirmed(&confirm_text) {
+                                self.modal = Some(Modal::PasswordReset { action, confirm_text });
+                                return Task::none();
+                            }
+                            return self.run_password_reset(action);
                         }
                         Modal::Passphrase { device, passphrase } => {
                             let device_path = std::path::PathBuf::from(format!("/dev/{}", device));
@@ -838,6 +1054,185 @@ impl IronKeyApp {
                 self.modal = Some(Modal::Reboot);
                 Task::none()
             }
+
+            // ── Recovery panel ───────────────────────────────────────────────
+
+            Message::RecoveryMountChanged(s) => {
+                self.recovery_mount = s;
+                Task::none()
+            }
+            Message::RecoveryDestChanged(s) => {
+                self.recovery_dest = s;
+                Task::none()
+            }
+            Message::RecoveryUsernameChanged(s) => {
+                self.recovery_username = s;
+                Task::none()
+            }
+            Message::RecoveryPasswordChanged(s) => {
+                self.recovery_password = s;
+                Task::none()
+            }
+
+            Message::RecoveryDetectOs => {
+                self.recovery_busy = true;
+                self.recovery_status = "Detecting installed operating systems…".to_string();
+                Task::perform(
+                    async { ironkey_recovery::detect_installed_oses().unwrap_or_default() },
+                    Message::RecoveryOsDetected,
+                )
+            }
+            Message::RecoveryOsDetected(list) => {
+                self.recovery_busy = false;
+                self.recovery_status = format!("Detected {} installed OS(es)", list.len());
+                self.recovery_os_list = list;
+                Task::none()
+            }
+
+            Message::RecoveryBootOs(idx) => {
+                if let Some(os) = self.recovery_os_list.get(idx).cloned() {
+                    let mount = self.recovery_mount.clone();
+                    self.recovery_busy = true;
+                    self.recovery_status = format!("Attempting kexec boot of {}…", os.name);
+                    return Task::perform(
+                        async move { boot_os_blocking(os, mount) },
+                        Message::RecoveryOpFinished,
+                    );
+                }
+                Task::none()
+            }
+
+            Message::RecoveryListWinAccounts => {
+                let mount = std::path::PathBuf::from(self.recovery_mount.clone());
+                self.recovery_busy = true;
+                self.recovery_status = "Listing Windows accounts…".to_string();
+                Task::perform(
+                    async move {
+                        ironkey_recovery::list_windows_accounts(&mount).unwrap_or_default()
+                    },
+                    Message::RecoveryWinAccountsLoaded,
+                )
+            }
+            Message::RecoveryWinAccountsLoaded(accounts) => {
+                self.recovery_busy = false;
+                self.recovery_status = format!("Found {} Windows account(s)", accounts.len());
+                self.recovery_win_accounts = accounts;
+                Task::none()
+            }
+
+            Message::RecoveryClearWinPassword(username) => {
+                if self.recovery_mount.trim().is_empty() {
+                    self.recovery_status = "Enter the mounted Windows volume path first".to_string();
+                    return Task::none();
+                }
+                self.modal = Some(Modal::PasswordReset {
+                    action: PwResetAction::ClearWindows { username },
+                    confirm_text: String::new(),
+                });
+                Task::none()
+            }
+
+            Message::RecoveryResetLinuxPassword => {
+                let username = self.recovery_username.trim().to_string();
+                if username.is_empty() || self.recovery_mount.trim().is_empty() {
+                    self.recovery_status =
+                        "Enter the mounted Linux root path and a username first".to_string();
+                    return Task::none();
+                }
+                let new_password = if self.recovery_password.is_empty() {
+                    None
+                } else {
+                    Some(self.recovery_password.clone())
+                };
+                self.modal = Some(Modal::PasswordReset {
+                    action: PwResetAction::ResetLinux { username, new_password },
+                    confirm_text: String::new(),
+                });
+                Task::none()
+            }
+
+            Message::RecoveryCarve(tool) => {
+                if let Some(dev) = self.selected_partition.clone() {
+                    let source = std::path::PathBuf::from(format!("/dev/{}", dev));
+                    let dest = std::path::PathBuf::from(self.recovery_dest.clone());
+                    self.recovery_busy = true;
+                    self.recovery_status = format!("Running {}…", tool.display_name());
+                    self.modal = Some(Modal::Progress {
+                        operation: format!("{} → {}", tool.display_name(), dest.display()),
+                        progress: 0.0,
+                        speed_bps: 0,
+                        eta_secs: None,
+                    });
+                    return Task::perform(
+                        async move {
+                            match ironkey_recovery::run_carve(tool, &source, &dest, 0, |_| {}) {
+                                Ok(_) => format!("{} finished", tool.display_name()),
+                                Err(e) => format!("Error: {}", e),
+                            }
+                        },
+                        Message::RecoveryOpFinished,
+                    );
+                }
+                self.recovery_status = "Select a partition first".to_string();
+                Task::none()
+            }
+
+            Message::RecoveryExtract => {
+                let source = std::path::PathBuf::from(self.recovery_mount.clone());
+                let dest = std::path::PathBuf::from(self.recovery_dest.clone());
+                self.recovery_busy = true;
+                self.recovery_status = "Extracting all files…".to_string();
+                self.modal = Some(Modal::Progress {
+                    operation: format!("Extract {} → {}", source.display(), dest.display()),
+                    progress: 0.0,
+                    speed_bps: 0,
+                    eta_secs: None,
+                });
+                Task::perform(
+                    async move {
+                        match ironkey_recovery::extract_all(&source, &dest, |_| {}) {
+                            Ok(s) => format!(
+                                "Extracted {} files ({} bytes)",
+                                s.total_files, s.total_bytes
+                            ),
+                            Err(e) => format!("Error: {}", e),
+                        }
+                    },
+                    Message::RecoveryOpFinished,
+                )
+            }
+
+            Message::RecoveryExportAudit => {
+                let dest = self.recovery_dest.trim().to_string();
+                if dest.is_empty() {
+                    self.recovery_status = "Enter a destination directory first".to_string();
+                    return Task::none();
+                }
+                self.recovery_busy = true;
+                self.recovery_status = "Exporting audit log…".to_string();
+                Task::perform(
+                    async move {
+                        let dest = std::path::PathBuf::from(dest);
+                        match ironkey_recovery::AuditLog::open_default()
+                            .and_then(|log| log.export_to(&dest))
+                        {
+                            Ok(p) => format!("Audit log exported to {}", p.display()),
+                            Err(e) => format!("Error: {}", e),
+                        }
+                    },
+                    Message::RecoveryOpFinished,
+                )
+            }
+
+            Message::RecoveryOpFinished(status) => {
+                self.recovery_busy = false;
+                self.recovery_status = status;
+                // Close any progress modal that was showing.
+                if matches!(self.modal, Some(Modal::Progress { .. })) {
+                    self.modal = None;
+                }
+                Task::none()
+            }
         }
     }
 
@@ -880,6 +1275,7 @@ impl IronKeyApp {
                                 if c == "1" { return Some(Message::FocusPane(PaneKind::Drives)); }
                                 if c == "2" { return Some(Message::FocusPane(PaneKind::Browser)); }
                                 if c == "3" { return Some(Message::FocusPane(PaneKind::Terminal)); }
+                                if c == "4" { return Some(Message::FocusPane(PaneKind::Recovery)); }
                                 if c == "q" || c == "Q" { return Some(Message::ShutdownRequested); }
                                 // Ctrl+R: reboot (lowercase only — shift+r produces 'R' but with
                                 // shift modifier; we intentionally treat both uniformly)
@@ -981,6 +1377,7 @@ impl IronKeyApp {
                 PaneKind::Drives => crate::panels::drives::view(self),
                 PaneKind::Browser => crate::panels::browser::view(self),
                 PaneKind::Terminal => crate::panels::terminal::view(self),
+                PaneKind::Recovery => crate::panels::recovery::view(self),
             };
             PaneContent::new(content)
         })
@@ -1015,6 +1412,16 @@ impl IronKeyApp {
 
         let actions = self.view_status_actions();
 
+        let disk_status = text(self.disk_status.clone())
+            .size(11)
+            .color(if self.disk_busy {
+                theme::ACCENT_WARNING
+            } else if self.disk_status.starts_with("Error") || self.disk_status.starts_with("Refusing") {
+                theme::ACCENT_DANGER
+            } else {
+                theme::ACCENT_SUCCESS
+            });
+
         // Disk I/O
         let io_info = text(format!(
             "↑ {}  ↓ {}",
@@ -1031,6 +1438,7 @@ impl IronKeyApp {
                     .color(theme::TEXT_SECONDARY)
                     .width(Length::FillPortion(2)),
                 actions,
+                disk_status,
                 Space::new().width(Length::Fill),
                 io_info,
             ]
@@ -1045,6 +1453,7 @@ impl IronKeyApp {
 
     fn view_status_actions(&self) -> Element<'_, Message> {
         let has_selection = self.selected_partition.is_some();
+        let idle = has_selection && !self.disk_busy;
         let is_mounted = self.selected_partition.as_ref()
             .and_then(|d| self.find_partition(d))
             .map_or(false, |p| matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_)));
@@ -1059,10 +1468,10 @@ impl IronKeyApp {
         row![
             btn("MOUNT",     Message::MountSelected,   has_selection && !is_mounted),
             btn("UNMOUNT",   Message::UnmountSelected,  has_selection && is_mounted),
-            btn("FORMAT",    Message::FormatSelected,   has_selection),
-            btn("CLONE",     Message::CloneSelected,    has_selection),
-            btn("WIPE",      Message::WipeSelected,     has_selection),
-            btn("NEW TABLE", Message::NewTableSelected, has_selection),
+            btn("FORMAT",    Message::FormatSelected,   idle && !is_mounted),
+            btn("CLONE",     Message::CloneSelected,    idle),
+            btn("WIPE",      Message::WipeSelected,     idle && !is_mounted),
+            btn("NEW TABLE", Message::NewTableSelected, idle),
             btn("INFO",      Message::InfoSelected,     has_selection),
         ]
         .spacing(4)
@@ -1111,6 +1520,15 @@ impl IronKeyApp {
             Modal::NewTable { device, confirm_text } => {
                 new_table_modal_view(device, confirm_text)
             }
+            Modal::Wipe { device, confirm_text } => {
+                crate::modals::wipe::view(device, confirm_text)
+            }
+            Modal::Clone { source, dest, confirm_text, error } => {
+                crate::modals::clone::view(source, dest, confirm_text, error.as_deref())
+            }
+            Modal::PasswordReset { action, confirm_text } => {
+                crate::modals::pwreset::view(action, &self.recovery_mount, confirm_text)
+            }
         }
     }
 
@@ -1128,6 +1546,88 @@ impl IronKeyApp {
             }
         }
         None
+    }
+
+    /// Mountpoint of partition `dev_name`, if it is currently mounted.
+    fn mount_of(&self, dev_name: &str) -> Option<String> {
+        match self.find_partition(dev_name).map(|p| &p.status) {
+            Some(ironkey_drives::PartitionStatus::Mounted(mp)) => Some(mp.display().to_string()),
+            _ => None,
+        }
+    }
+
+    /// If `drive` is a whole disk with any mounted partition, return that
+    /// partition's /dev path.
+    fn drive_mounted_partition(&self, drive: &str) -> Option<String> {
+        self.drives
+            .iter()
+            .filter(|d| d.device == drive)
+            .flat_map(|d| d.partitions.iter())
+            .find(|p| matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_)))
+            .map(|p| format!("/dev/{}", p.device))
+    }
+
+    /// Start a background disk operation, optionally showing the progress modal.
+    fn start_disk_op<F>(&mut self, label: String, show_progress: bool, work: F) -> Task<Message>
+    where
+        F: FnOnce(&disk_ops::ProgressSink) -> anyhow::Result<String> + Send + 'static,
+    {
+        self.disk_busy = true;
+        self.disk_status = format!("{}…", label);
+        log::info!("{}", label);
+        if show_progress {
+            self.modal = Some(Modal::Progress {
+                operation: label,
+                progress: 0.0,
+                speed_bps: 0,
+                eta_secs: None,
+            });
+        }
+        disk_ops::spawn_disk_op(work)
+    }
+
+    /// Execute a confirmed password-reset action in the background.
+    fn run_password_reset(&mut self, action: PwResetAction) -> Task<Message> {
+        let mount = std::path::PathBuf::from(self.recovery_mount.trim());
+        self.recovery_busy = true;
+        match action {
+            PwResetAction::ClearWindows { username } => {
+                self.recovery_status = format!("Clearing Windows password for {}…", username);
+                Task::perform(
+                    async move {
+                        match ironkey_recovery::clear_windows_password_with_backup(&mount, &username) {
+                            Ok(o) => format!(
+                                "Cleared Windows password for {}{}",
+                                username,
+                                describe_backups(&o)
+                            ),
+                            Err(e) => format!("Error: {}", e),
+                        }
+                    },
+                    Message::RecoveryOpFinished,
+                )
+            }
+            PwResetAction::ResetLinux { username, new_password } => {
+                self.recovery_status = format!("Resetting Linux password for {}…", username);
+                Task::perform(
+                    async move {
+                        match ironkey_recovery::reset_linux_password_with_backup(
+                            &mount,
+                            &username,
+                            new_password.as_deref(),
+                        ) {
+                            Ok(o) => format!(
+                                "Reset Linux password for {}{}",
+                                username,
+                                describe_backups(&o)
+                            ),
+                            Err(e) => format!("Error: {}", e),
+                        }
+                    },
+                    Message::RecoveryOpFinished,
+                )
+            }
+        }
     }
 
     /// Cancel any active inline edit (rename / new folder).
@@ -1207,15 +1707,56 @@ impl IronKeyApp {
     pub fn new_folder_active(&self) -> bool { self.new_folder_active }
     pub fn new_folder_input(&self) -> &str { &self.new_folder_input }
     pub fn focused_pane(&self) -> PaneKind { self.focused_pane }
+
+    // Recovery panel accessors
+    pub fn recovery_mount(&self) -> &str { &self.recovery_mount }
+    pub fn recovery_dest(&self) -> &str { &self.recovery_dest }
+    pub fn recovery_username(&self) -> &str { &self.recovery_username }
+    pub fn recovery_password(&self) -> &str { &self.recovery_password }
+    pub fn recovery_status(&self) -> &str { &self.recovery_status }
+    pub fn recovery_busy(&self) -> bool { self.recovery_busy }
+    pub fn recovery_os_list(&self) -> &[ironkey_recovery::DetectedOs] { &self.recovery_os_list }
+    pub fn recovery_win_accounts(&self) -> &[ironkey_recovery::WindowsAccount] {
+        &self.recovery_win_accounts
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Utility
 // ──────────────────────────────────────────────────────────────────────────────
 
+/// Attempt to boot a detected OS via kexec (Linux only).
+///
+/// If the OS has no kernel/initrd yet, try to locate them under the
+/// user-supplied mount path. Returns a human-readable status string.
+fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs, mount: String) -> String {
+    if os.kernel.is_none() && !mount.is_empty() {
+        let root = std::path::PathBuf::from(&mount);
+        if let Some((kernel, initrd)) = ironkey_recovery::bootos::find_kernel_initrd(&root) {
+            os.kernel = Some(kernel);
+            os.initrd = Some(initrd);
+        }
+    }
+    let cmdline = format!("root={} ro", os.device);
+    match ironkey_recovery::bootos::kexec_boot(&os, &cmdline) {
+        Ok(_) => format!("kexec boot of {} initiated", os.name),
+        Err(e) => format!("Boot error: {}", e),
+    }
+}
+
+/// Human-readable suffix listing backups made by a password reset.
+fn describe_backups(o: &ironkey_recovery::PasswordResetOutcome) -> String {
+    if o.backups.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = o.backups.iter().map(|p| p.display().to_string()).collect();
+        format!(" (backup: {})", list.join(", "))
+    }
+}
+
 /// Strip trailing partition digit(s) to get the parent drive name.
 /// e.g. "sda1" → "sda", "nvme0n1p2" → "nvme0n1", "mmcblk0p1" → "mmcblk0"
-fn drive_name_from_partition(dev: &str) -> String {
+pub(crate) fn drive_name_from_partition(dev: &str) -> String {
     // NVMe / MMC: strip trailing "p<digits>"
     if dev.contains('p') {
         let without = dev.trim_end_matches(|c: char| c.is_ascii_digit());

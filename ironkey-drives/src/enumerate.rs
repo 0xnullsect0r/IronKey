@@ -144,7 +144,7 @@ fn read_drive_info(name: &str, sys_path: &Path, device_path: &Path) -> Result<Dr
     let size_sectors: u64 = read_sys_str(&sys_path.join("size"))
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let size_bytes = size_sectors * 512;
+    let size_bytes = size_sectors.saturating_mul(512);
 
     let removable: bool = read_sys_str(&sys_path.join("removable"))
         .and_then(|s| s.parse().ok())
@@ -211,7 +211,7 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
     let size_sectors: u64 = read_sys_str(&sys_path.join("size"))
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let size_bytes = size_sectors * 512;
+    let size_bytes = size_sectors.saturating_mul(512);
 
     let start_sector: Option<u64> = read_sys_str(&sys_path.join("start"))
         .and_then(|s| s.parse().ok());
@@ -232,7 +232,7 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
         PartitionStatus::Unmounted
     };
 
-    let end_sector = start_sector.map(|s| s + size_sectors);
+    let end_sector = start_sector.map(|s| s.saturating_add(size_sectors));
 
     Ok(PartitionInfo {
         device: name.to_string(),
@@ -251,18 +251,51 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
 /// Parse `/proc/mounts` to find the filesystem type and mount point for `device_path`.
 fn get_mount_info(device_path: &Path) -> (Option<String>, Option<PathBuf>) {
     let device_str = device_path.to_string_lossy();
-    if let Ok(content) = fs::read_to_string("/proc/mounts") {
-        for line in content.lines() {
-            let mut parts = line.split_whitespace();
-            let dev = parts.next().unwrap_or("");
-            let mp = parts.next().unwrap_or("");
-            let fs = parts.next().unwrap_or("");
-            if dev == device_str.as_ref() {
-                return (
-                    Some(fs.to_string()),
-                    Some(PathBuf::from(mp)),
-                );
+    match fs::read_to_string("/proc/mounts") {
+        Ok(content) => parse_proc_mounts(&content, &device_str),
+        Err(_) => (None, None),
+    }
+}
+
+/// Decode the octal escapes (`\040`, `\011`, `\012`, `\134`) that the kernel
+/// uses in `/proc/mounts` for spaces, tabs, newlines and backslashes.
+fn unescape_mount_field(field: &str) -> String {
+    if !field.contains('\\') {
+        return field.to_string();
+    }
+    let mut out = String::with_capacity(field.len());
+    let bytes = field.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() {
+            let octal = &field[i + 1..i + 4];
+            if let Ok(code) = u8::from_str_radix(octal, 8) {
+                if octal.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+                    out.push(code as char);
+                    i += 4;
+                    continue;
+                }
             }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+/// Pure parser for `/proc/mounts` content: returns the `(filesystem, mount_point)`
+/// of the first line whose device field matches `device_str`.
+fn parse_proc_mounts(content: &str, device_str: &str) -> (Option<String>, Option<PathBuf>) {
+    for line in content.lines() {
+        let mut parts = line.split_whitespace();
+        let dev = parts.next().unwrap_or("");
+        let mp = parts.next().unwrap_or("");
+        let fs = parts.next().unwrap_or("");
+        if unescape_mount_field(dev) == device_str {
+            return (
+                Some(fs.to_string()),
+                Some(PathBuf::from(unescape_mount_field(mp))),
+            );
         }
     }
     (None, None)
@@ -336,7 +369,62 @@ mod tests {
     fn skip_loop_devices() {
         assert!(should_skip_device("loop0"));
         assert!(should_skip_device("ram0"));
+        assert!(should_skip_device("zram0"));
+        assert!(should_skip_device("dm-0"));
+        assert!(should_skip_device("sr0"));
         assert!(!should_skip_device("sda"));
         assert!(!should_skip_device("nvme0n1"));
+        assert!(!should_skip_device("mmcblk0"));
+    }
+
+    #[test]
+    fn format_size_additional() {
+        assert_eq!(format_size(1536), "1.5 KB");
+        assert_eq!(format_size(1024 * 1024), "1.0 MB");
+        assert_eq!(format_size(1024u64.pow(4)), "1.0 TB");
+        assert_eq!(format_size(1024u64.pow(5)), "1.0 PB");
+        // Does not panic or overflow near u64::MAX.
+        let _ = format_size(u64::MAX);
+    }
+
+    #[test]
+    fn proc_mounts_basic_match() {
+        let content = "\
+/dev/sda1 /boot vfat rw,relatime 0 0
+/dev/sda2 / ext4 rw,relatime 0 0
+proc /proc proc rw 0 0
+";
+        let (fs, mp) = parse_proc_mounts(content, "/dev/sda2");
+        assert_eq!(fs.as_deref(), Some("ext4"));
+        assert_eq!(mp, Some(PathBuf::from("/")));
+    }
+
+    #[test]
+    fn proc_mounts_no_match() {
+        let content = "/dev/sda1 /boot vfat rw 0 0\n";
+        let (fs, mp) = parse_proc_mounts(content, "/dev/sdb1");
+        assert_eq!(fs, None);
+        assert_eq!(mp, None);
+    }
+
+    #[test]
+    fn proc_mounts_decodes_escaped_mountpoint() {
+        // Space in a mount point is encoded as \040 by the kernel.
+        let content = "/dev/sdc1 /mnt/My\\040Drive exfat rw 0 0\n";
+        let (fs, mp) = parse_proc_mounts(content, "/dev/sdc1");
+        assert_eq!(fs.as_deref(), Some("exfat"));
+        assert_eq!(mp, Some(PathBuf::from("/mnt/My Drive")));
+    }
+
+    #[test]
+    fn unescape_passthrough_without_backslash() {
+        assert_eq!(unescape_mount_field("/dev/sda1"), "/dev/sda1");
+        assert_eq!(unescape_mount_field("/mnt/plain"), "/mnt/plain");
+    }
+
+    #[test]
+    fn unescape_handles_tab_and_backslash() {
+        assert_eq!(unescape_mount_field("a\\011b"), "a\tb");
+        assert_eq!(unescape_mount_field("a\\134b"), "a\\b");
     }
 }

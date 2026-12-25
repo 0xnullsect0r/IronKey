@@ -83,9 +83,25 @@ impl FsType {
 pub fn detect_filesystem(device_path: &Path) -> Result<FsType> {
     let mut f = std::fs::File::open(device_path)?;
 
-    // Read enough bytes to cover all superblock signatures
-    let mut buf = [0u8; 0x10000]; // 64 KiB
-    let n = f.read(&mut buf)?;
+    // Read enough bytes to cover all superblock signatures. The btrfs
+    // superblock magic lives at offset 0x10040 (65600), so the buffer must be
+    // larger than 64 KiB or btrfs can never be detected.
+    let mut buf = vec![0u8; 0x11000]; // 68 KiB
+    // A single `read` may short-read; loop until the buffer is full or EOF.
+    let mut n = 0usize;
+    loop {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => {
+                n += k;
+                if n == buf.len() {
+                    break;
+                }
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
     if n < 512 {
         return Ok(FsType::Unknown);
     }
@@ -102,20 +118,26 @@ pub fn detect_by_magic(buf: &[u8]) -> FsType {
         };
     }
 
-    // ext2/3/4: magic 0xEF53 at offset 0x438 (1080)
-    if buf.len() > 0x43A && buf[0x438] == 0x53 && buf[0x439] == 0xEF {
-        // Distinguish ext2/3/4 by the journal flag in s_feature_compat
-        let feat_compat = u32::from_le_bytes([buf[0x45C], buf[0x45D], buf[0x45E], buf[0x45F]]);
-        let feat_incompat = u32::from_le_bytes([buf[0x460], buf[0x461], buf[0x462], buf[0x463]]);
-        if feat_incompat & 0x40 != 0 {
-            // INCOMPAT_EXTENTS → ext4
-            return FsType::Ext4;
-        } else if feat_compat & 0x04 != 0 {
-            // COMPAT_HAS_JOURNAL → ext3
-            return FsType::Ext3;
-        } else {
-            return FsType::Ext2;
+    // ext2/3/4: magic 0xEF53 (little-endian) at offset 0x438 (1080).
+    if buf.len() > 0x439 && buf[0x438] == 0x53 && buf[0x439] == 0xEF {
+        // The feature flags sit at 0x45C..0x464. Only read them if the buffer
+        // actually extends that far; otherwise fall back to the generic ext4
+        // driver (which mounts ext2/3/4) rather than indexing out of bounds.
+        if buf.len() > 0x463 {
+            // Distinguish ext2/3/4 by the journal/extents feature flags.
+            let feat_compat = u32::from_le_bytes([buf[0x45C], buf[0x45D], buf[0x45E], buf[0x45F]]);
+            let feat_incompat = u32::from_le_bytes([buf[0x460], buf[0x461], buf[0x462], buf[0x463]]);
+            if feat_incompat & 0x40 != 0 {
+                // INCOMPAT_EXTENTS → ext4
+                return FsType::Ext4;
+            } else if feat_compat & 0x04 != 0 {
+                // COMPAT_HAS_JOURNAL → ext3
+                return FsType::Ext3;
+            } else {
+                return FsType::Ext2;
+            }
         }
+        return FsType::Ext4;
     }
 
     // btrfs: "_BHRfS_M" at offset 0x10040 (65600) — need larger buffer
@@ -189,10 +211,8 @@ pub fn detect_by_magic(buf: &[u8]) -> FsType {
         }
     }
 
-    // ZFS: "BLabelPS" or "ZPOOL" markers (simplified; full ZFS label is complex)
-    if buf.len() > 8 && &buf[0..8] == b"\x00\x00\x00\x00\x00\x0A\x0A\x00" {
-        // Fallthrough — ZFS uberblock is at offset 128 KiB; skip for now
-    }
+    // ZFS and VeraCrypt are intentionally not magic-detected here: ZFS labels
+    // live at 128 KiB offsets and VeraCrypt volumes have no cleartext magic.
 
     FsType::Unknown
 }
@@ -226,9 +246,100 @@ mod tests {
     }
 
     #[test]
+    fn detect_ext3_and_ext2() {
+        // ext3: HAS_JOURNAL (compat 0x04), no extents.
+        let mut buf = [0u8; 0x470];
+        buf[0x438] = 0x53;
+        buf[0x439] = 0xEF;
+        buf[0x45C] = 0x04;
+        assert_eq!(detect_by_magic(&buf), FsType::Ext3);
+
+        // ext2: magic only, no journal, no extents.
+        let mut buf = [0u8; 0x470];
+        buf[0x438] = 0x53;
+        buf[0x439] = 0xEF;
+        assert_eq!(detect_by_magic(&buf), FsType::Ext2);
+    }
+
+    #[test]
+    fn detect_ext_truncated_superblock_no_panic() {
+        // Magic present but buffer ends before the feature flags (0x45C..0x464).
+        // Must not panic and should fall back to ext4.
+        let mut buf = [0u8; 0x440];
+        buf[0x438] = 0x53;
+        buf[0x439] = 0xEF;
+        assert_eq!(detect_by_magic(&buf), FsType::Ext4);
+    }
+
+    #[test]
+    fn detect_btrfs_magic() {
+        // Superblock magic at offset 0x10040 — requires a >64 KiB buffer.
+        let mut buf = vec![0u8; 0x10050];
+        buf[0x10040..0x10048].copy_from_slice(b"_BHRfS_M");
+        assert_eq!(detect_by_magic(&buf), FsType::Btrfs);
+    }
+
+    #[test]
+    fn detect_xfs_exfat_hfs_bitlocker_apfs_f2fs() {
+        let mut buf = [0u8; 0x8010];
+
+        buf[..4].copy_from_slice(b"XFSB");
+        assert_eq!(detect_by_magic(&buf), FsType::Xfs);
+        buf[..4].fill(0);
+
+        buf[3..11].copy_from_slice(b"EXFAT   ");
+        assert_eq!(detect_by_magic(&buf), FsType::ExFat);
+        buf[3..11].fill(0);
+
+        buf[1024..1026].copy_from_slice(b"H+");
+        assert_eq!(detect_by_magic(&buf), FsType::HfsPlus);
+        buf[1024..1026].fill(0);
+
+        buf[3..11].copy_from_slice(b"-FVE-FS-");
+        assert_eq!(detect_by_magic(&buf), FsType::BitLocker);
+        buf[3..11].fill(0);
+
+        buf[32..36].copy_from_slice(b"NXSB");
+        assert_eq!(detect_by_magic(&buf), FsType::Apfs);
+        buf[32..36].fill(0);
+
+        buf[1024..1028].copy_from_slice(&0xF2F52010u32.to_le_bytes());
+        assert_eq!(detect_by_magic(&buf), FsType::F2fs);
+    }
+
+    #[test]
+    fn detect_fat_variants() {
+        let mut buf = [0u8; 512];
+        buf[82..90].copy_from_slice(b"FAT32   ");
+        assert_eq!(detect_by_magic(&buf), FsType::Vfat);
+
+        let mut buf = [0u8; 512];
+        buf[54..62].copy_from_slice(b"FAT16   ");
+        assert_eq!(detect_by_magic(&buf), FsType::Vfat);
+    }
+
+    #[test]
+    fn detect_short_buffer_is_unknown() {
+        // Below any usable superblock; must not panic.
+        let buf = [0u8; 16];
+        assert_eq!(detect_by_magic(&buf), FsType::Unknown);
+    }
+
+    #[test]
     fn detect_unknown() {
         let buf = [0u8; 4096];
         assert_eq!(detect_by_magic(&buf), FsType::Unknown);
+    }
+
+    #[test]
+    fn kernel_names_for_mountable_types() {
+        assert_eq!(FsType::Ext4.kernel_name(), Some("ext4"));
+        assert_eq!(FsType::Ntfs.kernel_name(), Some("ntfs3"));
+        assert_eq!(FsType::ExFat.kernel_name(), Some("exfat"));
+        // Encrypted / FUSE types have no direct kernel driver.
+        assert_eq!(FsType::Luks.kernel_name(), None);
+        assert_eq!(FsType::Apfs.kernel_name(), None);
+        assert_eq!(FsType::Auto.kernel_name(), None);
     }
 
     #[test]

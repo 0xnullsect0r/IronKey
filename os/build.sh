@@ -167,8 +167,8 @@ grep -q '^MODULES=' "$ROOTFS_DIR/etc/initramfs-tools/initramfs.conf" 2>/dev/null
 #   • systemd's post-install may not fully complete
 #   • packages that need /proc during configuration are silently skipped
 # We now mount proc/sys/dev, run dpkg --configure -a to finish any partial
-# configurations, then apt-get install the UI + firmware packages that need
-# a working chroot environment.
+# configurations, then apt-get install the UI + full forensic/recovery toolset
+# that needs a working chroot environment.
 info "Configuring packages inside chroot…"
 
 _chroot_cleanup() {
@@ -191,9 +191,40 @@ mount -t tmpfs tmpfs    "$ROOTFS_DIR/dev/shm"
 chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
     dpkg --force-confold --force-confdef --configure -a
 
-# Install the remaining packages now that the chroot is fully functional.
-# cage: Wayland kiosk compositor (has many Wayland/DRM/libinput dependencies)
-# zsh + dbus-user-session + firmware-realtek: user shell, D-Bus session, NIC fw
+# Install the full IronKey toolset now that the chroot is fully functional.
+#
+# This is the complete forensic/recovery toolset advertised in
+# os/tools-manifest.toml and os/docs/tools.md. Every package name below was
+# verified to exist in Debian bookworm (main / non-free-firmware). Tools that
+# are NOT packaged in bookworm are handled separately and documented:
+#   • eza, starship, procs, bottom(btm), xcp, ouch, du-dust(dust)
+#       → not in bookworm; fetched as prebuilt static binaries in Step 3a-ter.
+#   • apfs-fuse  → not packaged in bookworm (needs building from source).
+#   • veracrypt  → not in Debian (licensing); ships only as a vendor .deb.
+#   • dd_rescue  → Kurt Garloff's dd_rescue is not in bookworm; GNU ddrescue
+#                  (gddrescue) covers the error-tolerant cloning use case.
+#   • zfsutils-linux → in contrib + needs an out-of-tree kernel module; the
+#                  userland CLIs are installed best-effort in Step 3a-bis.
+#
+# Package groups (one atomic install; --no-install-recommends keeps it lean):
+#   base UI     : cage (Wayland kiosk), zsh, dbus-user-session, firmware-realtek
+#   rust (apt)  : bat fd-find ripgrep hexyl sd age   (the ones bookworm ships)
+#   partitioning: gdisk parted gparted  (fdisk/sfdisk/cfdisk come from util-linux)
+#   fs tooling  : e2fsprogs dosfstools exfatprogs ntfs-3g btrfs-progs xfsprogs f2fs-tools
+#   imaging     : gddrescue dcfldd partclone rsync pv
+#   diagnostics : lsscsi lshw hwinfo smartmontools nvme-cli hdparm sdparm
+#                 sysstat iotop disktype file
+#   encryption  : cryptsetup dislocker hashdeep gnupg
+#   forensics   : testdisk extundelete ext4magic foremost scalpel safecopy
+#                 dc3dd sleuthkit binwalk binutils hexedit
+#   mounting    : fuse3 bindfs  (ntfs-3g above; ntfs3 is in-kernel)
+#   bootloaders : grub-common grub2-common grub-pc-bin grub-efi-amd64-bin
+#                 efibootmgr syslinux os-prober
+#   new features: chntpw (reset Windows passwords), kexec-tools (boot installed
+#                 OS without reboot), os-prober (detect installed OSes)
+#   system      : htop lsof psmisc strace pciutils usbutils
+#   text/editors: jq gawk nano vim micro
+#   fetch deps  : curl ca-certificates xz-utils unzip (for Step 3a-ter)
 #
 # --force-confold: if a package conffile already exists on disk (from a prior
 #   build or from another package), keep the installed version without prompting.
@@ -202,10 +233,118 @@ chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends \
         -o Dpkg::Options::="--force-confold" \
         -o Dpkg::Options::="--force-confdef" \
-        cage \
-        zsh \
-        dbus-user-session \
-        firmware-realtek
+        cage zsh dbus-user-session firmware-realtek \
+        bat fd-find ripgrep hexyl sd age \
+        gdisk parted gparted \
+        e2fsprogs dosfstools exfatprogs ntfs-3g btrfs-progs xfsprogs f2fs-tools \
+        gddrescue dcfldd partclone rsync pv \
+        lsscsi lshw hwinfo smartmontools nvme-cli hdparm sdparm sysstat iotop disktype file \
+        cryptsetup dislocker hashdeep gnupg \
+        testdisk extundelete ext4magic foremost scalpel safecopy dc3dd sleuthkit binwalk binutils hexedit \
+        fuse3 bindfs \
+        grub-common grub2-common grub-pc-bin grub-efi-amd64-bin efibootmgr syslinux os-prober \
+        chntpw kexec-tools \
+        htop lsof psmisc strace pciutils usbutils \
+        jq gawk nano vim micro \
+        curl ca-certificates xz-utils unzip
+
+# ── Step 3a-bis: Best-effort contrib packages (non-fatal) ────────────────────
+# zfsutils-linux lives in the "contrib" component and its on-disk CLIs (zpool,
+# zfs) are only useful if the ZFS kernel module is present — the stock Debian
+# kernel does NOT ship it. We install the userland tools best-effort so the
+# advertised commands exist; importing pools additionally requires zfs-dkms
+# (not shipped, would need to build against the running kernel). Failure here
+# never aborts the build.
+info "Installing contrib userland tools (best-effort)…"
+mkdir -p "$ROOTFS_DIR/etc/apt/sources.list.d"
+cat > "$ROOTFS_DIR/etc/apt/sources.list.d/ironkey-contrib.list" <<'EOF'
+deb http://deb.debian.org/debian bookworm contrib
+EOF
+if chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive apt-get update -qq; then
+    chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y --no-install-recommends \
+            -o Dpkg::Options::="--force-confold" \
+            -o Dpkg::Options::="--force-confdef" \
+            zfsutils-linux \
+        || info "zfsutils-linux unavailable/failed — zpool/zfs CLIs skipped (non-fatal)"
+else
+    info "contrib apt-get update failed — skipping zfsutils-linux (non-fatal)"
+fi
+
+# Remove the contrib apt source we just added so it does NOT persist into the
+# final squashfs. Whether or not zfsutils-linux installed, the shipped image's
+# apt must not reference contrib. The contrib list metadata downloaded into
+# /var/lib/apt/lists is purged by the size-trim step below.
+rm -f "$ROOTFS_DIR/etc/apt/sources.list.d/ironkey-contrib.list"
+
+# ── Step 3a-ter: Prebuilt Rust-native CLIs not packaged in bookworm ──────────
+# eza/starship/btm/dust/procs/ouch/xcp are not in Debian bookworm. We fetch the
+# upstream prebuilt static (musl where available) release binaries straight into
+# /usr/local/bin. This runs inside the chroot so it uses the rootfs's own CA
+# certs and tar/unzip. The whole block is BEST-EFFORT: any download/extract
+# failure (e.g. no network at build time) is logged and skipped — the shell
+# aliases in /etc/zsh/ironkey-aliases.zsh all guard with `command -v`, so a
+# missing tool simply falls back to its coreutils counterpart.
+#
+# Versions are pinned; bump the tags below when refreshing the toolset.
+info "Fetching prebuilt Rust-native CLIs (best-effort)…"
+chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive bash -s <<'RUSTEOF' \
+    || info "Some prebuilt Rust tools could not be fetched (non-fatal)"
+set -u
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+# fetch <binary-name> <url>
+fetch() {
+    local name="$1" url="$2"
+    local f="$WORK/${name}.archive"
+    echo "  -> ${name}"
+    # Fully non-fatal and bounded so a missing/slow network can never hang or
+    # abort the build: --fail (no HTML error bodies), --location (follow GitHub
+    # redirects), --connect-timeout caps the TCP connect wait, --max-time caps
+    # a single attempt, and --retry-max-time caps total time across retries.
+    if ! curl --fail --location --silent --show-error \
+              --connect-timeout 10 --max-time 120 \
+              --retry 2 --retry-delay 2 --retry-max-time 180 \
+              -o "$f" "$url"; then
+        echo "     download failed/timed out; skipping ${name}"; return 0
+    fi
+    local ex="$WORK/ex-${name}"; mkdir -p "$ex"
+    case "$url" in
+        *.zip)    unzip -q -o "$f" -d "$ex" || { echo "     unzip failed; skipping ${name}"; return 0; } ;;
+        *.tar.gz) tar -xzf "$f" -C "$ex"    || { echo "     untar failed; skipping ${name}"; return 0; } ;;
+        *)        echo "     unknown archive type; skipping ${name}"; return 0 ;;
+    esac
+    local bin
+    bin="$(find "$ex" -type f -name "$name" -perm -u+x 2>/dev/null | head -1)"
+    [ -n "$bin" ] || bin="$(find "$ex" -type f -name "$name" 2>/dev/null | head -1)"
+    if [ -z "$bin" ]; then
+        echo "     binary '${name}' not found in archive; skipping"; return 0
+    fi
+    install -Dm755 "$bin" "/usr/local/bin/${name}"
+    echo "     installed /usr/local/bin/${name}"
+}
+fetch eza      "https://github.com/eza-community/eza/releases/download/v0.23.5/eza_x86_64-unknown-linux-musl.tar.gz"
+fetch starship "https://github.com/starship/starship/releases/download/v1.28.1/starship-x86_64-unknown-linux-musl.tar.gz"
+fetch btm      "https://github.com/ClementTsang/bottom/releases/download/0.16.0/bottom_x86_64-unknown-linux-musl.tar.gz"
+fetch dust     "https://github.com/bootandy/dust/releases/download/v1.2.8/dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+fetch procs    "https://github.com/dalance/procs/releases/download/v0.14.12/procs-v0.14.12-x86_64-linux.zip"
+fetch ouch     "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-x86_64-unknown-linux-musl.tar.gz"
+fetch xcp      "https://github.com/tarka/xcp/releases/download/xcp-v0.24.9/xcp-v0.24.9-x86_64-unknown-linux-gnu.tar.gz"
+RUSTEOF
+
+# ── Step 3a-quater: Trim image size ──────────────────────────────────────────
+# gparted and its GTK stack are large; strip caches and documentation to keep
+# the ISO reasonable. This removes NOTHING the tools need to run — only apt
+# metadata, cached .debs, and the doc/man/info pages. Guarded with `|| true`
+# so trimming can never abort the build under `set -euo pipefail`.
+info "Trimming image (apt caches, docs, man pages)…"
+chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive apt-get clean || true
+rm -rf "$ROOTFS_DIR"/var/lib/apt/lists/* \
+       "$ROOTFS_DIR"/var/cache/apt/archives/*.deb \
+       "$ROOTFS_DIR"/usr/share/doc/* \
+       "$ROOTFS_DIR"/usr/share/man/* \
+       "$ROOTFS_DIR"/usr/share/info/* 2>/dev/null || true
+ok "Image trimmed"
 
 # ── Step 3b: Copy custom etc/ files ──────────────────────────────────────────
 # Done AFTER apt-get so our files overwrite package defaults silently (no dpkg
@@ -235,6 +374,19 @@ ln -sf /etc/systemd/system/ironkey.service \
 # symlink targets from outside the chroot should use the canonical path.
 ln -sf /usr/lib/systemd/system/graphical.target \
     "$ROOTFS_DIR/etc/systemd/system/default.target"
+
+# ── Forensic default: never auto-mount or write to host disks at boot ─────────
+# systemd ships systemd-gpt-auto-generator, which follows the Discoverable
+# Partitions Spec: at boot it can auto-mount a host ESP/XBOOTLDR and auto-
+# ACTIVATE any partition typed as swap — both of which write to host media and
+# break the non-destructive guarantee a forensic live OS must keep. Mask the
+# generator by symlinking it to /dev/null (belt-and-suspenders alongside the
+# systemd.gpt_auto=0 kernel argument set in grub.cfg). live-boot's own swap
+# search is already disabled via LIVE_SWAP=false in rootfs/etc/live/boot.conf.
+# No udisks2/automounter is installed (--no-install-recommends keeps gparted
+# from pulling one in), so there is no desktop auto-mount path either.
+mkdir -p "$ROOTFS_DIR/etc/systemd/system-generators"
+ln -sf /dev/null "$ROOTFS_DIR/etc/systemd/system-generators/systemd-gpt-auto-generator"
 
 ok "Rootfs configured"
 

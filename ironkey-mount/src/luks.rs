@@ -2,8 +2,24 @@
 
 use crate::MountOptions;
 use anyhow::{Context, Result};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
+
+/// Build the argv for `cryptsetup open` (everything after the program name).
+///
+/// Pure/testable. The passphrase is **not** included here: it is fed via stdin
+/// so it never appears in `ps`/argv. `--readonly` is added for forensic
+/// read-only opens so the device-mapper target itself refuses writes.
+fn luks_open_args(device: &Path, mapper_name: &str, read_only: bool) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["open".into(), "--type".into(), "luks".into()];
+    if read_only {
+        args.push("--readonly".into());
+    }
+    args.push(device.as_os_str().to_os_string());
+    args.push(mapper_name.into());
+    args
+}
 
 /// Open and mount a LUKS encrypted partition.
 ///
@@ -23,19 +39,21 @@ pub fn mount_luks(device: &Path, mount_point: &Path, opts: &MountOptions) -> Res
     let mapper_name = format!("ironkey_{}", device_name);
     let mapper_path = format!("/dev/mapper/{}", mapper_name);
 
-    // Step 1: open the LUKS container
+    // Step 1: open the LUKS container. The passphrase is written to stdin so it
+    // never lands in argv (visible via `ps`) or in any error string.
     let mut child = Command::new("cryptsetup")
-        .args(["open", "--type", "luks"])
-        .arg(device)
-        .arg(&mapper_name)
+        .args(luks_open_args(device, &mapper_name, opts.read_only))
         .stdin(Stdio::piped())
         .spawn()
         .with_context(|| "Failed to spawn cryptsetup")?;
 
-    // Write passphrase to stdin
-    if let Some(stdin) = child.stdin.take() {
+    // Write passphrase to stdin, then drop the handle so cryptsetup sees EOF.
+    {
         use std::io::Write;
-        let mut stdin = stdin;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("cryptsetup stdin unavailable"))?;
         stdin
             .write_all(passphrase.as_bytes())
             .with_context(|| "Writing passphrase to cryptsetup stdin")?;
@@ -63,4 +81,42 @@ pub fn close_luks(mapper_name: &str) -> Result<()> {
         anyhow::bail!("cryptsetup close {} failed (exit: {})", mapper_name, status);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_args_read_only_includes_readonly_flag() {
+        let args = luks_open_args(Path::new("/dev/sda2"), "ironkey_sda2", true);
+        assert!(args.iter().any(|a| a == "--readonly"));
+        // device and mapper name are the last two arguments
+        assert_eq!(args[args.len() - 2], OsString::from("/dev/sda2"));
+        assert_eq!(args[args.len() - 1], OsString::from("ironkey_sda2"));
+    }
+
+    #[test]
+    fn open_args_read_write_omits_readonly_flag() {
+        let args = luks_open_args(Path::new("/dev/sda2"), "ironkey_sda2", false);
+        assert!(!args.iter().any(|a| a == "--readonly"));
+    }
+
+    #[test]
+    fn open_args_never_contain_passphrase() {
+        // The builder has no passphrase parameter by construction; assert the
+        // produced argv is exactly the open invocation.
+        let args = luks_open_args(Path::new("/dev/sda2"), "m", true);
+        assert_eq!(
+            args,
+            vec![
+                OsString::from("open"),
+                OsString::from("--type"),
+                OsString::from("luks"),
+                OsString::from("--readonly"),
+                OsString::from("/dev/sda2"),
+                OsString::from("m"),
+            ]
+        );
+    }
 }

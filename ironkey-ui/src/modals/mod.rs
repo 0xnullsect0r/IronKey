@@ -1,11 +1,15 @@
 //! Modal dialogs.
 
+pub mod clone;
 pub mod confirm;
 pub mod file_viewer;
 pub mod format;
 pub mod info;
 pub mod passphrase;
 pub mod properties;
+pub mod pwreset;
+pub mod typed_confirm;
+pub mod wipe;
 
 use iced::{Element, Length};
 use iced::widget::{container, opaque, stack};

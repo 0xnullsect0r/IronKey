@@ -3,7 +3,7 @@
 //! For large directories (100k+ entries) only the visible rows are rendered.
 
 use iced::{Element, Length};
-use iced::widget::{column, row, text};
+use iced::widget::{column, mouse_area, row, text};
 use ironkey_browser::listing::FileEntry;
 use crate::theme;
 
@@ -29,12 +29,15 @@ pub fn view<'a, Message: 'a + Clone>(
                 theme::TEXT_PRIMARY
             };
 
-            row![
-                text(entry.name.as_str()).size(12).color(color).width(Length::Fill),
-                text(entry.size_display()).size(11).color(theme::TEXT_SECONDARY).width(80),
-            ]
-            .spacing(4)
-            .padding([2, 4])
+            mouse_area(
+                row![
+                    text(entry.name.as_str()).size(12).color(color).width(Length::Fill),
+                    text(entry.size_display()).size(11).color(theme::TEXT_SECONDARY).width(80),
+                ]
+                .spacing(4)
+                .padding([2, 4]),
+            )
+            .on_press(on_select(idx))
             .into()
         })
         .collect();

@@ -8,10 +8,10 @@
 
 **A bootable USB forensics and drive-recovery operating system, written entirely in Rust.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-f97316.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org)
 [![Release](https://img.shields.io/github/v/release/0xnullsect0r/IronKey?color=f97316)](https://github.com/0xnullsect0r/IronKey/releases)
-[![Docs](https://img.shields.io/badge/docs-pages-f97316)](https://0xnullsect0r.github.io/IronKey)
+[![Docs](https://img.shields.io/badge/docs-aricummings.com-f97316)](https://www.aricummings.com/ironkey)
 
 </div>
 
@@ -19,7 +19,9 @@
 
 IronKey boots directly into a fullscreen, three-panel Rust application. No desktop environment. No login screen. Just a focused tool for working with drives, files, and terminals on bare metal.
 
-It mounts LUKS, NTFS, APFS, and BitLocker volumes, reads SMART diagnostics, clones and wipes drives, browses and inspects filesystems, and drops into a fully capable zsh terminal — all from a single USB stick you can build and flash yourself in one command.
+It mounts LUKS, NTFS, and BitLocker volumes (and APFS where `apfs-fuse` is available), reads SMART diagnostics, clones and wipes drives, browses and inspects filesystems, recovers and carves deleted files, resets Windows and Linux account passwords, boots operating systems installed on the host, and drops into a fully capable zsh terminal — all from a single USB stick you can build and flash yourself in one command.
+
+> **⚖ Responsible use.** IronKey's forensics, data-recovery, and password-reset tools are intended only for drives and machines you **own** or are **explicitly authorized to access**. Resetting account passwords, carving deleted files, and imaging disks you do not have permission to touch may be illegal. You are responsible for using these capabilities lawfully.
 
 ---
 
@@ -30,20 +32,24 @@ It mounts LUKS, NTFS, APFS, and BitLocker volumes, reads SMART diagnostics, clon
 | **Drives Panel** | Enumerate all physical drives and partitions. Mount/unmount, format, clone, wipe, inspect SMART data, view partition tables. |
 | **File Browser** | Navigate any mounted filesystem. Copy, cut, paste, rename, delete, search. Inline hex viewer and text viewer. |
 | **Terminal** | Full PTY-backed zsh terminal with ANSI colour, scrollback, and pre-installed Rust-native CLI tools. |
+| **Recovery Panel** | One panel for host recovery: reset local-account passwords, recover & carve deleted files, extract everything off a mounted volume, and boot an operating system installed on the machine. |
+| **Password reset** | Clear Windows local-account passwords with `chntpw` (operating on the mounted SAM/SYSTEM registry hives); reset Linux passwords via `chroot` + `chpasswd` or by editing `/etc/shadow`. |
+| **File recovery & carving** | Error-tolerant imaging with `ddrescue` and signature carving with `photorec`, `foremost`, and `testdisk`; plus extract-all to copy every file off a mounted volume to a destination directory. |
+| **Boot an installed OS** | Detect host-installed operating systems with `os-prober`, `kexec` into a detected Linux install, or chainload Windows / other bootloaders from the GRUB rescue submenu. |
 | **LUKS 1/2** | Unlock and mount LUKS-encrypted volumes with passphrase. |
 | **NTFS** | Read/write NTFS via `ntfs-3g`. |
-| **APFS** | Read APFS volumes (macOS drives) via `apfs-fuse`. |
+| **APFS** | Read APFS volumes (macOS drives) via `apfs-fuse`. *(Not packaged in Debian bookworm — see the Pre-installed Tools notes; add it to the image yourself for APFS support.)* |
 | **BitLocker** | Mount BitLocker volumes via `dislocker`. |
 | **SMART** | Per-drive SMART attribute table, health status, reallocated sectors, temperature. |
-| **Forensics tools** | `ddrescue`, `testdisk`, `photorec`, `foremost`, `sleuthkit`, `volatility3`, `binwalk`, and more — all pre-installed. |
-| **Rust-native CLI** | `eza`, `bat`, `fd`, `ripgrep`, `dust`, `procs`, `bottom`, `hexyl`, `delta` — modern replacements for standard tools. |
+| **Forensics tools** | `ddrescue`, `dcfldd`, `dc3dd`, `testdisk`, `photorec`, `foremost`, `scalpel`, `safecopy`, `extundelete`, `ext4magic`, `sleuthkit`, `binwalk`, and more — all pre-installed. |
+| **Rust-native CLI** | `bat`, `fd`, `rg`, `hexyl`, `sd`, `age` from Debian, plus `eza`, `starship`, `btm`, `dust`, `procs`, `ouch`, `xcp` fetched from upstream at build time — modern replacements for standard tools. |
 | **Zero install** | Boots on any x86-64 machine. Nothing is installed to the host. Writes are tmpfs-backed and discarded on reboot. |
 
 ---
 
 ## Architecture
 
-IronKey is a Cargo workspace with seven crates:
+IronKey is a Cargo workspace with eight crates:
 
 ```
 IronKey/
@@ -52,10 +58,13 @@ IronKey/
 │   ├── panels/
 │   │   ├── drives.rs   # Drives panel
 │   │   ├── browser.rs  # File browser panel
-│   │   └── terminal.rs # Terminal panel
+│   │   ├── terminal.rs # Terminal panel
+│   │   └── recovery.rs # Recovery panel (password reset, carving, boot installed OS)
 │   └── modals/         # Passphrase, format confirm, progress, file viewer, properties
 ├── ironkey-drives/     # sysfs drive enumeration, SMART, format, clone, wipe
 ├── ironkey-mount/      # LUKS, NTFS, APFS, BitLocker, generic mount/unmount
+├── ironkey-recovery/   # Password reset (chntpw / chroot), file carving, extract-all,
+│                       #   OS detection (os-prober) + kexec / chainload boot
 ├── ironkey-browser/    # Directory listing, file ops, search, hex/text viewer
 ├── ironkey-terminal/   # PTY management + ANSI renderer
 └── xtask/              # Build automation (cargo xtask)
@@ -209,18 +218,26 @@ The application can be run directly on a Linux desktop during development — `i
 
 ## Pre-installed Tools
 
-The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml) and browsable at the [docs tools page](https://0xnullsect0r.github.io/IronKey/tools/). Highlights:
+The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml) and browsable on the [project site](https://www.aricummings.com/ironkey). Highlights:
 
 | Category | Tools |
 |---|---|
-| **Rust-native** | `eza`, `bat`, `fd`, `rg`, `dust`, `procs`, `bottom`, `hexyl`, `delta`, `tokei`, `bandwhich` |
-| **Forensics** | `ddrescue`, `testdisk`, `photorec`, `foremost`, `sleuthkit`, `autopsy`, `volatility3`, `binwalk` |
-| **Partitioning** | `fdisk`, `gdisk`, `parted`, `gparted`, `sfdisk` |
-| **Filesystems** | `mkfs.*`, `fsck.*`, `ntfs-3g`, `dosfstools`, `e2fsprogs`, `btrfs-progs`, `xfsprogs` |
-| **Mounting** | `cryptsetup`, `dislocker`, `apfs-fuse`, `fuse` |
-| **Bootloaders** | `grub`, `efibootmgr`, `ms-sys` |
-| **Editors** | `neovim`, `nano`, `micro` |
-| **System** | `htop`, `lsof`, `strace`, `pciutils`, `usbutils`, `smartmontools`, `hdparm` |
+| **Rust-native** | `bat`, `fd`, `rg`, `hexyl`, `sd`, `age` (from Debian); `eza`, `starship`, `btm`, `dust`, `procs`, `ouch`, `xcp` (fetched from upstream at build time — best-effort) |
+| **Forensics & recovery** | `ddrescue`, `dcfldd`, `dc3dd`, `testdisk`, `photorec`, `foremost`, `scalpel`, `safecopy`, `extundelete`, `ext4magic`, `ntfsundelete`, `sleuthkit` (`mmls`/`fls`/`icat`/…), `binwalk`, `hexedit`, `hashdeep` |
+| **Password reset** | `chntpw` (Windows SAM/SYSTEM hives) |
+| **Boot / rescue** | `os-prober`, `kexec-tools` (`kexec`), `grub`, `efibootmgr`, `syslinux` |
+| **Partitioning** | `fdisk`, `sfdisk`, `cfdisk` (util-linux), `gdisk`/`sgdisk`/`cgdisk`, `parted`, `gparted` |
+| **Filesystems** | `mkfs.*`/`fsck.*` for ext2/3/4, FAT, exFAT, NTFS, btrfs, XFS, F2FS via `e2fsprogs`, `dosfstools`, `exfatprogs`, `ntfs-3g`, `btrfs-progs`, `xfsprogs`, `f2fs-tools` |
+| **Imaging** | `partclone`, `rsync`, `pv`, `dd` |
+| **Mounting & encryption** | `cryptsetup` (LUKS), `dislocker` (BitLocker), `fuse3`, `bindfs`, `gnupg` |
+| **Diagnostics** | `smartctl`, `nvme`, `hdparm`, `sdparm`, `lsscsi`, `lshw`, `hwinfo`, `disktype`, `badblocks`, `iostat`, `iotop` |
+| **Editors** | `nano`, `vim`, `micro` |
+| **System** | `htop`, `lsof`, `fuser`, `strace`, `lspci`, `lsusb`, `jq`, `awk` |
+
+> **Honest caveats.** A few manifest entries are installed best-effort or not bundled at all:
+> - `eza`, `starship`, `btm`, `dust`, `procs`, `ouch`, and `xcp` are not in Debian bookworm, so they are downloaded as prebuilt binaries at build time. If the network is unavailable during the build they are silently skipped, and the shell aliases fall back to their coreutils equivalents.
+> - `zfsutils-linux` is installed from `contrib`, but the ZFS kernel module is **not** shipped — the `zpool`/`zfs` CLIs exist but cannot import pools without building `zfs-dkms`.
+> - `apfs-fuse` and `veracrypt` are **not** packaged in Debian bookworm, so APFS and VeraCrypt support are not bundled; add those tools to the image yourself if you need them.
 
 ---
 
@@ -233,21 +250,14 @@ The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml) and brows
 ├── write-usb.sh            # Build-and-flash utility
 ├── os/
 │   ├── build.sh            # ISO build script
-│   ├── grub/grub.cfg       # GRUB boot config
+│   ├── grub/grub.cfg       # GRUB boot config (incl. "boot an installed OS" submenu)
 │   ├── rootfs/             # Files overlaid into the rootfs
 │   └── tools-manifest.toml
-├── docs/                   # GitHub Pages documentation site
-│   ├── index.html
-│   ├── getting-started/
-│   ├── install/
-│   ├── user-guide/
-│   ├── tools/
-│   ├── architecture/
-│   └── assets/
 ├── ironkey-app/
 ├── ironkey-ui/
 ├── ironkey-drives/
 ├── ironkey-mount/
+├── ironkey-recovery/
 ├── ironkey-browser/
 ├── ironkey-terminal/
 └── xtask/
@@ -257,13 +267,7 @@ The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml) and brows
 
 ## Documentation
 
-Full documentation is available at **[0xnullsect0r.github.io/IronKey](https://0xnullsect0r.github.io/IronKey)**.
-
-- [Getting Started](https://0xnullsect0r.github.io/IronKey/getting-started/)
-- [Installation Guide](https://0xnullsect0r.github.io/IronKey/install/)
-- [User Guide](https://0xnullsect0r.github.io/IronKey/user-guide/)
-- [Pre-installed Tools](https://0xnullsect0r.github.io/IronKey/tools/)
-- [Architecture](https://0xnullsect0r.github.io/IronKey/architecture/)
+Full documentation is available at **[www.aricummings.com/ironkey](https://www.aricummings.com/ironkey)**.
 
 ---
 
@@ -292,4 +296,4 @@ sha256sum -c ironkey-vX.Y.Z.iso.sha256
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later) — see [LICENSE](LICENSE).

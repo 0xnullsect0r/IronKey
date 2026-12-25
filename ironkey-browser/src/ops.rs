@@ -1,41 +1,150 @@
 //! File operations: copy, move, rename, delete.
 
-use anyhow::{Context, Result};
-use std::path::Path;
+use anyhow::{bail, Context, Result};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
-/// Copy `src` to `dst`, preserving metadata where possible.
+/// Buffer size used for streaming copies (bounds peak memory per copy).
+const COPY_BUF_SIZE: usize = 64 * 1024;
+
+/// Copy `src` to `dst`, preserving permissions where possible.
+///
+/// Symlinks are copied **as links** (the link itself is recreated at `dst`);
+/// the target is never followed, so a copy cannot be tricked into reading or
+/// duplicating data outside the intended tree. Regular files are streamed in
+/// bounded chunks, so copying a huge file will not exhaust memory, and the copy
+/// works across filesystems.
 pub fn copy_file(src: &Path, dst: &Path) -> Result<u64> {
-    let bytes = std::fs::copy(src, dst)
-        .with_context(|| format!("Copying {} to {}", src.display(), dst.display()))?;
-    Ok(bytes)
+    copy_file_with_progress(src, dst, |_copied, _total| {})
+}
+
+/// Like [`copy_file`], but invokes `progress(bytes_copied_so_far, total_bytes)`
+/// periodically during the copy. `total_bytes` is the source size as reported
+/// by `stat` (0 for symlinks). For cross-filesystem copies this reports real
+/// progress since the data is streamed rather than renamed.
+pub fn copy_file_with_progress<F>(src: &Path, dst: &Path, mut progress: F) -> Result<u64>
+where
+    F: FnMut(u64, u64),
+{
+    // Inspect the source without following symlinks.
+    let src_meta = std::fs::symlink_metadata(src)
+        .with_context(|| format!("Stat {}", src.display()))?;
+
+    if src_meta.is_symlink() {
+        let target = std::fs::read_link(src)
+            .with_context(|| format!("Reading link {}", src.display()))?;
+        symlink(&target, dst)
+            .with_context(|| format!("Recreating symlink {} -> {}", dst.display(), target.display()))?;
+        progress(0, 0);
+        return Ok(0);
+    }
+
+    if src_meta.is_dir() {
+        bail!(
+            "{} is a directory; copy_file only copies regular files and symlinks",
+            src.display()
+        );
+    }
+
+    let total = src_meta.len();
+    let mut reader = std::fs::File::open(src)
+        .with_context(|| format!("Opening {}", src.display()))?;
+    let mut writer = std::fs::File::create(dst)
+        .with_context(|| format!("Creating {}", dst.display()))?;
+
+    let mut buf = vec![0u8; COPY_BUF_SIZE];
+    let mut copied: u64 = 0;
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .with_context(|| format!("Reading {}", src.display()))?;
+        if n == 0 {
+            break;
+        }
+        writer
+            .write_all(&buf[..n])
+            .with_context(|| format!("Writing {}", dst.display()))?;
+        copied += n as u64;
+        progress(copied, total);
+    }
+    writer
+        .flush()
+        .with_context(|| format!("Flushing {}", dst.display()))?;
+
+    // Best-effort permission preservation (don't fail the copy if this fails).
+    let _ = std::fs::set_permissions(dst, src_meta.permissions());
+
+    Ok(copied)
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "symlinks are only supported on Unix",
+    ))
 }
 
 /// Move (rename) `src` to `dst`. Falls back to copy+delete across filesystems.
+///
+/// Symlinks are moved as links (never followed). The fallback path surfaces the
+/// underlying copy/delete error instead of silently swallowing it.
 pub fn move_file(src: &Path, dst: &Path) -> Result<()> {
-    if std::fs::rename(src, dst).is_err() {
-        // Cross-device move: copy then delete
-        copy_file(src, dst)?;
-        std::fs::remove_file(src)
-            .with_context(|| format!("Deleting source file {}", src.display()))?;
+    match std::fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            // Cross-device (EXDEV) or similar: copy then delete the source.
+            copy_file(src, dst)?;
+            delete_file(src)
+                .with_context(|| format!("Deleting source {} after cross-device move", src.display()))?;
+            Ok(())
+        }
     }
-    Ok(())
 }
 
-/// Rename `src` to a new name in the same directory.
-pub fn rename_file(src: &Path, new_name: &str) -> Result<std::path::PathBuf> {
-    let parent = src.parent().unwrap_or(Path::new("/"));
+/// Rename `src` to a new name within its current directory.
+///
+/// `new_name` must be a bare file name: empty names, `.`/`..`, and any name
+/// containing a path separator are rejected so a rename cannot move the entry
+/// out of its parent directory.
+pub fn rename_file(src: &Path, new_name: &str) -> Result<PathBuf> {
+    if new_name.is_empty() || new_name == "." || new_name == ".." {
+        bail!("Invalid new name: {new_name:?}");
+    }
+    if new_name.contains('/') || new_name.contains('\\') {
+        bail!("New name {new_name:?} must not contain a path separator");
+    }
+
+    let parent = src
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .with_context(|| format!("{} has no parent directory", src.display()))?;
     let dst = parent.join(new_name);
     std::fs::rename(src, &dst)
         .with_context(|| format!("Renaming {} to {}", src.display(), dst.display()))?;
     Ok(dst)
 }
 
-/// Delete a file or empty directory.
+/// Delete a file, symlink, or empty directory.
 ///
-/// For safety, this does NOT recursively delete directories.
-/// Use `delete_dir_recursive` explicitly for directories.
+/// For safety, this does NOT recursively delete directories; use
+/// [`delete_dir_recursive`] explicitly for that. A symlink is removed as a
+/// link — its target (and anything the target points into) is never touched,
+/// even if the link points at a directory.
 pub fn delete_file(path: &Path) -> Result<()> {
-    if path.is_dir() {
+    let meta = std::fs::symlink_metadata(path)
+        .with_context(|| format!("Stat {}", path.display()))?;
+
+    if meta.is_symlink() {
+        // `remove_file` removes the link itself, not the target.
+        std::fs::remove_file(path)
+            .with_context(|| format!("Removing symlink {}", path.display()))?;
+    } else if meta.is_dir() {
         std::fs::remove_dir(path)
             .with_context(|| format!("Removing directory {} (must be empty)", path.display()))?;
     } else {
@@ -60,42 +169,149 @@ pub fn create_directory(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use tempfile::tempdir;
 
     #[test]
-    fn copy_and_delete() {
-        let dir = tempfile_dir();
-        let src = dir.join("src.txt");
-        let dst = dir.join("dst.txt");
-        let mut f = std::fs::File::create(&src).unwrap();
-        f.write_all(b"hello ironkey").unwrap();
-        drop(f);
+    fn copy_streams_contents_and_preserves_size() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        // Larger than one copy buffer to exercise the streaming loop.
+        let data = vec![0xABu8; COPY_BUF_SIZE * 3 + 7];
+        std::fs::write(&src, &data).unwrap();
 
         let bytes = copy_file(&src, &dst).unwrap();
-        assert_eq!(bytes, 13);
-        assert!(dst.exists());
-
-        delete_file(&src).unwrap();
-        assert!(!src.exists());
-
-        delete_file(&dst).unwrap();
+        assert_eq!(bytes as usize, data.len());
+        assert_eq!(std::fs::read(&dst).unwrap(), data);
+        // Source untouched by a copy.
+        assert!(src.exists());
     }
 
     #[test]
-    fn rename_file_test() {
-        let dir = tempfile_dir();
-        let src = dir.join("old.txt");
+    fn copy_reports_progress() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        let data = vec![1u8; COPY_BUF_SIZE * 2];
+        std::fs::write(&src, &data).unwrap();
+
+        let mut last = 0u64;
+        let mut total_seen = 0u64;
+        copy_file_with_progress(&src, &dst, |copied, total| {
+            assert!(copied >= last);
+            last = copied;
+            total_seen = total;
+        })
+        .unwrap();
+        assert_eq!(last, data.len() as u64);
+        assert_eq!(total_seen, data.len() as u64);
+    }
+
+    #[test]
+    fn delete_removes_file() {
+        let dir = tempdir().unwrap();
+        let f = dir.path().join("f.txt");
+        std::fs::write(&f, b"x").unwrap();
+        delete_file(&f).unwrap();
+        assert!(!f.exists());
+    }
+
+    #[test]
+    fn delete_empty_dir_ok_but_nonempty_errors() {
+        let dir = tempdir().unwrap();
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        delete_file(&empty).unwrap();
+        assert!(!empty.exists());
+
+        let full = dir.path().join("full");
+        std::fs::create_dir(&full).unwrap();
+        std::fs::write(full.join("child"), b"x").unwrap();
+        // Non-recursive delete must refuse a non-empty directory.
+        assert!(delete_file(&full).is_err());
+        assert!(full.exists());
+    }
+
+    #[test]
+    fn delete_missing_is_error_not_panic() {
+        let dir = tempdir().unwrap();
+        assert!(delete_file(&dir.path().join("nope")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_symlink_removes_link_not_target() {
+        let dir = tempdir().unwrap();
+        let target_dir = dir.path().join("target_dir");
+        std::fs::create_dir(&target_dir).unwrap();
+        let payload = target_dir.join("important.txt");
+        std::fs::write(&payload, b"keep me").unwrap();
+
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target_dir, &link).unwrap();
+
+        delete_file(&link).unwrap();
+        // The link is gone; the target directory and its contents survive.
+        assert!(!link.exists());
+        assert!(target_dir.exists());
+        assert!(payload.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_symlink_recreates_link_without_following() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, b"secret").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let dst = dir.path().join("copied_link");
+        copy_file(&link, &dst).unwrap();
+
+        let meta = std::fs::symlink_metadata(&dst).unwrap();
+        assert!(meta.is_symlink(), "copy of a symlink must stay a symlink");
+        assert_eq!(std::fs::read_link(&dst).unwrap(), target);
+    }
+
+    #[test]
+    fn rename_moves_within_parent() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("old.txt");
         std::fs::write(&src, b"data").unwrap();
 
         let new_path = rename_file(&src, "new.txt").unwrap();
+        assert_eq!(new_path, dir.path().join("new.txt"));
         assert!(new_path.exists());
         assert!(!src.exists());
-        delete_file(&new_path).unwrap();
     }
 
-    fn tempfile_dir() -> std::path::PathBuf {
-        let dir = std::path::PathBuf::from("/tmp/ironkey_test");
-        std::fs::create_dir_all(&dir).ok();
-        dir
+    #[test]
+    fn rename_rejects_path_traversal() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("f.txt");
+        std::fs::write(&src, b"data").unwrap();
+
+        for bad in ["../escape.txt", "sub/child.txt", "", ".", ".."] {
+            assert!(
+                rename_file(&src, bad).is_err(),
+                "rename to {bad:?} should be rejected"
+            );
+        }
+        // Original file is untouched after the rejected renames.
+        assert!(src.exists());
+    }
+
+    #[test]
+    fn move_relocates_file() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        let dst = dir.path().join("sub").join("b.txt");
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(&src, b"payload").unwrap();
+
+        move_file(&src, &dst).unwrap();
+        assert!(!src.exists());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"payload");
     }
 }

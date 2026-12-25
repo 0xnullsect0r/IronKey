@@ -50,6 +50,16 @@ impl Default for PtyOptions {
     }
 }
 
+/// Clamp a terminal dimension to a sane, non-zero range.
+///
+/// A width or height of `0` yields a degenerate `TIOCSWINSZ` ioctl that can
+/// confuse programs (and some drivers); clamp to at least 1. The upper bound
+/// guards against absurd values from a malformed resize event.
+#[cfg(target_os = "linux")]
+fn clamp_dim(v: u16) -> u16 {
+    v.clamp(1, 10_000)
+}
+
 /// Return the best available shell on this system.
 fn find_shell() -> String {
     for shell in &["/usr/bin/zsh", "/bin/zsh", "/usr/bin/bash", "/bin/bash", "/bin/sh"] {
@@ -80,8 +90,8 @@ impl PtySession {
 
         let pty_system = native_pty_system();
         let size = PtySize {
-            rows: opts.rows,
-            cols: opts.cols,
+            rows: clamp_dim(opts.rows),
+            cols: clamp_dim(opts.cols),
             pixel_width: 0,
             pixel_height: 0,
         };
@@ -169,8 +179,8 @@ impl PtySession {
             self.inner
                 .master
                 .resize(PtySize {
-                    rows,
-                    cols,
+                    rows: clamp_dim(rows),
+                    cols: clamp_dim(cols),
                     pixel_width: 0,
                     pixel_height: 0,
                 })

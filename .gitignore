@@ -1,8 +1,27 @@
+# Rust build output
 /target
 **/*.rs.bk
-Cargo.lock
+
+# NOTE: Cargo.lock IS committed intentionally.
+# This workspace produces binaries, so the lockfile must be tracked
+# to guarantee reproducible builds for CI and contributors.
+
+# Bootable OS build artifacts
 *.iso
+*.iso.sha256
 *.img
 os/rootfs/squashfs-root/
 os/rootfs/initramfs.img
 os/rootfs/vmlinuz
+
+# Stray camera / binary junk at repo root (e.g. IMG_0043.heic)
+/*.heic
+/*.HEIC
+
+# Editor / OS cruft
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/

@@ -2,7 +2,23 @@
 
 use crate::MountOptions;
 use anyhow::{Context, Result};
+use std::ffi::OsString;
 use std::path::Path;
+
+/// Build the argv for the `ntfs-3g` FUSE fallback (after the program name).
+///
+/// Pure/testable. Honors read-only by appending `-o ro`.
+fn ntfs3g_args(device: &Path, mount_point: &Path, read_only: bool) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        device.as_os_str().to_os_string(),
+        mount_point.as_os_str().to_os_string(),
+    ];
+    if read_only {
+        args.push("-o".into());
+        args.push("ro".into());
+    }
+    args
+}
 
 /// Mount an NTFS partition.
 ///
@@ -11,12 +27,9 @@ use std::path::Path;
 pub fn mount_ntfs(device: &Path, mount_point: &Path, opts: &MountOptions) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        use nix::mount::{mount, MsFlags};
+        use nix::mount::mount;
 
-        let mut flags = MsFlags::empty();
-        if opts.read_only {
-            flags |= MsFlags::MS_RDONLY;
-        }
+        let flags = crate::generic::mount_flags(opts.read_only);
 
         // Try ntfs3 (upstream kernel driver, Linux 5.15+)
         let result = mount(
@@ -44,12 +57,8 @@ pub fn mount_ntfs(device: &Path, mount_point: &Path, opts: &MountOptions) -> Res
 }
 
 fn mount_ntfs_fuse(device: &Path, mount_point: &Path, opts: &MountOptions) -> Result<()> {
-    let mut cmd = std::process::Command::new("ntfs-3g");
-    cmd.arg(device).arg(mount_point);
-    if opts.read_only {
-        cmd.arg("-o").arg("ro");
-    }
-    let status = cmd
+    let status = std::process::Command::new("ntfs-3g")
+        .args(ntfs3g_args(device, mount_point, opts.read_only))
         .status()
         .with_context(|| "Failed to run ntfs-3g")?;
     if !status.success() {
@@ -60,4 +69,30 @@ fn mount_ntfs_fuse(device: &Path, mount_point: &Path, opts: &MountOptions) -> Re
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ntfs3g_args_read_only_appends_ro() {
+        let args = ntfs3g_args(Path::new("/dev/sdb1"), Path::new("/mnt/x"), true);
+        assert_eq!(
+            args,
+            vec![
+                OsString::from("/dev/sdb1"),
+                OsString::from("/mnt/x"),
+                OsString::from("-o"),
+                OsString::from("ro"),
+            ]
+        );
+    }
+
+    #[test]
+    fn ntfs3g_args_read_write_has_no_ro() {
+        let args = ntfs3g_args(Path::new("/dev/sdb1"), Path::new("/mnt/x"), false);
+        assert!(!args.iter().any(|a| a == "ro"));
+        assert_eq!(args.len(), 2);
+    }
 }

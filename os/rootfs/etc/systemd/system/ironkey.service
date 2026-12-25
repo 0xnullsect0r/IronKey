@@ -3,8 +3,11 @@ Description=IronKey Application
 # graphical.target pulls in display-manager.service; since we ARE the display
 # manager we must be ordered AFTER multi-user.target is reached and udev has
 # settled so DRM/input devices are all enumerated.
-After=multi-user.target systemd-udevd-settle.service
-Wants=systemd-udevd-settle.service
+After=multi-user.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+# We own tty1; stop the getty from fighting cage for the same VT.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
 
 [Service]
 Type=simple

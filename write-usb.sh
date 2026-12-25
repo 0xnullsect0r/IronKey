@@ -13,6 +13,9 @@
 #                     (default: latest ironkey-*.iso in CWD)
 #   --qemu            Boot the built ISO in QEMU instead of flashing to USB
 #                     (requires qemu-system-x86_64 and KVM)
+#   --allow-internal  Permit writing to a non-removable (fixed/internal) disk.
+#                     Required to override the removable-media safety check.
+#                     Does NOT override the mounted/system-disk refusal.
 
 set -euo pipefail
 
@@ -33,6 +36,126 @@ err()   { echo -e "${RED}✗  $*${RESET}" >&2; exit 1; }
 header(){ echo -e "\n${BOLD}$*${RESET}"; }
 rule()  { echo -e "${BOLD}$(printf '═%.0s' {1..60})${RESET}"; }
 
+# ── Safety helpers ──────────────────────────────────────────────────────────────
+
+# Validate that the ISO exists, is non-empty, and (if a sibling .sha256 is
+# present) matches its recorded checksum. Aborts on any failure.
+verify_iso() {
+  local iso="$1"
+  [[ -n "$iso" ]]  || err "No ISO path given to verify."
+  [[ -f "$iso" ]]  || err "ISO not found: $iso"
+  [[ -s "$iso" ]]  || err "ISO is empty (zero bytes): $iso"
+
+  local sha_file="${iso}.sha256"
+  if [[ -f "$sha_file" ]]; then
+    if ! command -v sha256sum >/dev/null 2>&1; then
+      warn "Found ${sha_file} but 'sha256sum' is not installed — skipping checksum verification."
+      return 0
+    fi
+    local expected actual
+    expected="$(awk 'NR==1{print $1}' "$sha_file")"
+    [[ -n "$expected" ]] || err "Checksum file is empty or malformed: $sha_file"
+    info "Verifying ISO checksum against ${sha_file##*/}…"
+    actual="$(sha256sum "$iso" | awk '{print $1}')"
+    if [[ "$actual" != "$expected" ]]; then
+      err "Checksum MISMATCH for $iso
+  expected: $expected
+  actual:   $actual
+The ISO is corrupt or has been tampered with. Refusing to flash."
+    fi
+    ok "Checksum verified ($expected)."
+  else
+    warn "No ${iso##*/}.sha256 alongside the ISO — skipping checksum verification."
+  fi
+}
+
+# Print the whole-disk kernel name that backs a given block device path.
+# e.g. /dev/sdb -> sdb ; /dev/sdb1 -> sdb
+parent_disk_of() {
+  local dev="$1" kname pkname
+  kname="$(lsblk -dno KNAME "$dev" 2>/dev/null || true)"
+  pkname="$(lsblk -dno PKNAME "$dev" 2>/dev/null || true)"
+  if [[ -n "$pkname" ]]; then
+    printf '%s\n' "$pkname"
+  else
+    printf '%s\n' "$kname"
+  fi
+}
+
+# Print (one per line) the whole-disk kernel names that physically back the
+# running system's critical mountpoints (/, /boot, /boot/efi). Uses lsblk's
+# reverse dependency tree so that LVM / LUKS / RAID stacks resolve down to the
+# underlying physical disks.
+system_disks() {
+  local mp src
+  for mp in / /boot /boot/efi; do
+    src="$(findmnt -no SOURCE --target "$mp" 2>/dev/null || true)"
+    [[ -n "$src" ]] || continue
+    # Strip any btrfs/subvolume suffix, e.g. /dev/nvme0n1p2[/@] -> /dev/nvme0n1p2
+    src="${src%%[*}"
+    [[ -n "$src" ]] || continue
+    # -r (raw) avoids tree-drawing characters (└─) being glued onto the name.
+    lsblk -s -nro NAME,TYPE "$src" 2>/dev/null | awk '$2=="disk"{print $1}' || true
+  done
+}
+
+# Refuse unsafe targets. Aborts (via err) if the target is the system disk,
+# has mounted partitions, or is a non-removable disk without --allow-internal.
+assert_safe_target() {
+  local drive="$1" target_disk
+  command -v lsblk   >/dev/null 2>&1 || err "'lsblk' is required for safety checks but was not found."
+  command -v findmnt >/dev/null 2>&1 || err "'findmnt' is required for safety checks but was not found."
+
+  target_disk="$(parent_disk_of "$drive")"
+  [[ -n "$target_disk" ]] || err "Could not resolve the backing disk for $drive."
+  info "Target whole-disk: /dev/${target_disk}"
+
+  # (1) Refuse the running system's disk (root/boot and anything under them).
+  local sysdisk
+  while IFS= read -r sysdisk; do
+    [[ -n "$sysdisk" ]] || continue
+    if [[ "$sysdisk" == "$target_disk" ]]; then
+      err "REFUSING: /dev/${target_disk} is (or backs) the running system's root/boot disk.
+Flashing it would destroy the OS you are running from."
+    fi
+  done < <(system_disks)
+
+  # (1b) Refuse any disk that currently has a mounted partition / active swap.
+  # Capture into a variable (do NOT use an early-exit awk in a pipeline: under
+  # `set -o pipefail` that would SIGPIPE lsblk and misreport the result).
+  # Prefer the MOUNTPOINTS (plural) column so btrfs/multi-mount disks are seen;
+  # fall back to MOUNTPOINT on older util-linux.
+  local mounts
+  mounts="$(lsblk -nro MOUNTPOINTS "$drive" 2>/dev/null || lsblk -nro MOUNTPOINT "$drive" 2>/dev/null || true)"
+  mounts="$(printf '%s\n' "$mounts" | awk 'NF{print}')"
+  if [[ -n "$mounts" ]]; then
+    echo "" >&2
+    lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS "$drive" >&2 2>/dev/null \
+      || lsblk -o NAME,SIZE,TYPE,MOUNTPOINT "$drive" >&2 2>/dev/null || true
+    echo "" >&2
+    err "REFUSING: /dev/${target_disk} has mounted partitions or active swap (see above).
+Unmount everything on it first, or pick a different device."
+  fi
+
+  # (2) Encourage removable media; refuse fixed/internal disks without override.
+  local removable_file="/sys/block/${target_disk}/removable" removable="0"
+  if [[ -r "$removable_file" ]]; then
+    removable="$(cat "$removable_file" 2>/dev/null || echo 0)"
+  fi
+  if [[ "$removable" == "1" ]]; then
+    ok "/dev/${target_disk} reports as removable media."
+  else
+    warn "/dev/${target_disk} does NOT report as removable media — it looks like a fixed/internal disk."
+    if [[ "$ALLOW_INTERNAL" == true ]]; then
+      warn "Proceeding anyway because --allow-internal was given. BE ABSOLUTELY SURE."
+    else
+      err "REFUSING: /dev/${target_disk} is not removable.
+If you are certain this is the correct target, re-run with --allow-internal.
+Prefer a USB stick or SD card — flashing the wrong internal disk is unrecoverable."
+    fi
+  fi
+}
+
 # ── Usage ─────────────────────────────────────────────────────────────────────
 usage() {
   cat <<EOF
@@ -50,7 +173,11 @@ ${BOLD}Options:${RESET}
                     (default: latest ironkey-*.iso in current directory)
   --qemu            Boot the built ISO in QEMU instead of flashing to USB
                     Requires: qemu-system-x86_64 and /dev/kvm access
-  --yes             Skip the confirmation prompt
+  --allow-internal  Permit a non-removable (fixed/internal) disk target.
+                    By default IronKey refuses to flash anything that is not
+                    a removable device. This flag does NOT bypass the refusal
+                    to write to a mounted disk or the running system's disk.
+  --yes             Skip the typed confirmation prompt (for automation)
   --help            Show this help message
 
 ${BOLD}Examples:${RESET}
@@ -75,6 +202,7 @@ ISO=""
 SKIP_BUILD=false
 YES=false
 QEMU=false
+ALLOW_INTERNAL=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -88,6 +216,8 @@ while [[ $# -gt 0 ]]; do
       SKIP_BUILD=true; shift ;;
     --qemu)
       QEMU=true; shift ;;
+    --allow-internal)
+      ALLOW_INTERNAL=true; shift ;;
     --yes|-y)
       YES=true; shift ;;
     --help|-h)
@@ -193,6 +323,7 @@ if [[ "$QEMU" == true ]]; then
   command -v qemu-system-x86_64 >/dev/null || \
     err "qemu-system-x86_64 not found. Install with: sudo apt install qemu-system-x86  (or pacman -S qemu-system-x86)"
 
+  verify_iso "$ISO"
   ok "ISO: $ISO ($(du -sh "$ISO" | cut -f1))"
   echo ""
 
@@ -235,6 +366,8 @@ if [[ "$QEMU" == true ]]; then
   # -machine q35:        modern chipset; better PCIe / IOMMU compatibility
   # -device virtio-gpu:  DRM-capable GPU so cage/Wayland can open a KMS device
   # -usb + usb-tablet:   relative pointer tracking so mouse isn't grabbed
+  # KVM_FLAG and BIOS_FLAG intentionally expand into multiple arguments.
+  # shellcheck disable=SC2086
   env DISPLAY="$REAL_DISPLAY" XAUTHORITY="$REAL_XAUTH" \
     sudo -u "$REAL_USER" \
     qemu-system-x86_64 \
@@ -257,14 +390,24 @@ fi
 header "Phase 2/2 — Flashing to USB"
 echo ""
 
+# ── Validate the ISO (exists, non-empty, checksum) before touching any disk ───
+verify_iso "$ISO"
+
 ISO_SIZE=$(du -sh "$ISO" | cut -f1)
 info "ISO   : $ISO ($ISO_SIZE)"
 info "Drive : $DRIVE"
 echo ""
 
-echo "Drive information:"
+# ── Show target device model / size ───────────────────────────────────────────
+echo "Target device:"
 echo ""
-lsblk -o NAME,SIZE,TYPE,VENDOR,MODEL,MOUNTPOINT "$DRIVE" 2>/dev/null || lsblk "$DRIVE" 2>/dev/null || true
+lsblk -o NAME,SIZE,TYPE,TRAN,VENDOR,MODEL,MOUNTPOINT "$DRIVE" 2>/dev/null \
+  || lsblk -o NAME,SIZE,TYPE,VENDOR,MODEL,MOUNTPOINT "$DRIVE" 2>/dev/null \
+  || lsblk "$DRIVE" 2>/dev/null || true
+echo ""
+
+# ── Refuse system/mounted/internal disks ──────────────────────────────────────
+assert_safe_target "$DRIVE"
 echo ""
 
 warn "ALL DATA ON ${DRIVE} WILL BE PERMANENTLY ERASED."
@@ -272,11 +415,15 @@ echo ""
 
 # ── Confirmation ──────────────────────────────────────────────────────────────
 if [[ "$YES" == false ]]; then
+  # Never block forever on a non-interactive invocation; require --yes instead.
+  [[ -t 0 ]] || err "No terminal to read confirmation from. Re-run with --yes for non-interactive use."
   DRIVE_SHORT="${DRIVE##*/}"
   echo -e "${YELLOW}To confirm, type the drive name ${BOLD}${DRIVE_SHORT}${RESET}${YELLOW} and press Enter:${RESET}"
   read -r CONFIRM
   [[ "$CONFIRM" == "$DRIVE_SHORT" ]] || err "Confirmation did not match. Aborting."
   echo ""
+else
+  info "--yes given: skipping typed confirmation."
 fi
 
 # ── Unmount all partitions ────────────────────────────────────────────────────

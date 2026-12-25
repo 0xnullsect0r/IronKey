@@ -1,7 +1,7 @@
 //! Hex dump viewer widget.
 
 use iced::{Element, Font, Length};
-use iced::widget::{column, container, row, scrollable, text};
+use iced::widget::{column, row, scrollable, text};
 use ironkey_browser::viewer::{HexLine, ViewedContent, ViewMode};
 use crate::theme;
 

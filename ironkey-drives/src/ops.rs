@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
@@ -89,55 +90,146 @@ pub enum WipeMode {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Safety validation
+// ──────────────────────────────────────────────────────────────────────────────
+
+/// Pure, side-effect-free check that `path` has the *shape* of a legitimate
+/// device node path. This does NOT touch the filesystem, so it is safe to unit
+/// test. It rejects:
+///   * paths that are not valid UTF-8 (all real device nodes are ASCII)
+///   * anything not rooted at `/dev/`
+///   * the bare `/dev/` directory itself
+///   * path traversal (`..`) and interior NUL bytes
+///   * any leading `-` on the node name (which could be mistaken for an option
+///     by the tools we shell out to)
+fn is_valid_device_path(path: &Path) -> bool {
+    let s = match path.to_str() {
+        Some(s) => s,
+        None => return false,
+    };
+    if !s.starts_with("/dev/") {
+        return false;
+    }
+    // Must have an actual node name after the prefix.
+    let rest = &s[5..];
+    if rest.is_empty() {
+        return false;
+    }
+    if s.contains('\0') || s.split('/').any(|c| c == "..") {
+        return false;
+    }
+    // The final component must not look like a command-line option.
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        if name.starts_with('-') || name.is_empty() {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Validate that `path` is a real block device under `/dev/` before any
+/// destructive operation. Returns a descriptive error instead of proceeding
+/// against a regular file, directory, or non-existent path.
+fn validate_block_device(path: &Path) -> Result<()> {
+    if !is_valid_device_path(path) {
+        anyhow::bail!(
+            "Refusing to operate on {:?}: not a valid /dev block device path",
+            path
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        let md = std::fs::metadata(path)
+            .with_context(|| format!("Cannot stat device {}", path.display()))?;
+        if !md.file_type().is_block_device() {
+            anyhow::bail!(
+                "Refusing to operate on {}: not a block device",
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a destructive operation if `path` is currently mounted. This is a
+/// guard against silently clobbering a live filesystem. Parsing failures or a
+/// missing `/proc/mounts` are treated as "not mounted" (best effort).
+fn ensure_not_mounted(path: &Path) -> Result<()> {
+    let dev = path.to_string_lossy();
+    if let Ok(content) = std::fs::read_to_string("/proc/mounts") {
+        for line in content.lines() {
+            let mut parts = line.split_whitespace();
+            if parts.next() == Some(dev.as_ref()) {
+                let mp = parts.next().unwrap_or("<unknown>");
+                anyhow::bail!(
+                    "Refusing destructive operation: {} is mounted at {}",
+                    path.display(),
+                    mp
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Build the argument vector (everything after the `mkfs.*` binary itself) for
+/// a format operation. Kept as a pure function so argv construction can be unit
+/// tested and so no user-controlled string is ever interpolated into a shell.
+fn build_format_argv(fs_type: &FormatFsType, label: Option<&str>, device: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = Vec::new();
+
+    if let Some(label) = label {
+        match fs_type {
+            FormatFsType::Ext4
+            | FormatFsType::Btrfs
+            | FormatFsType::Xfs
+            | FormatFsType::Ntfs => {
+                args.push("-L".into());
+                args.push(label.into());
+            }
+            FormatFsType::Fat32 | FormatFsType::ExFat => {
+                args.push("-n".into());
+                args.push(label.into());
+            }
+        }
+    }
+
+    // Force / suppress interactive prompts.
+    match fs_type {
+        FormatFsType::Ext4 => args.push("-F".into()),
+        FormatFsType::Ntfs => args.push("-Q".into()), // quick format
+        FormatFsType::Btrfs | FormatFsType::Xfs => args.push("-f".into()),
+        FormatFsType::Fat32 | FormatFsType::ExFat => {}
+    }
+
+    args.push(device.as_os_str().to_os_string());
+    args
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Operations
 // ──────────────────────────────────────────────────────────────────────────────
 
 /// Format `device_path` with the given filesystem options.
 ///
-/// Requires root. The device **must** be unmounted before calling.
+/// Requires root. The device **must** be unmounted before calling; this is
+/// enforced defensively. `device_path` is validated to be a real `/dev` block
+/// device before anything destructive happens.
 pub fn format_partition(device_path: &Path, opts: &FormatOpts) -> Result<()> {
+    validate_block_device(device_path)?;
+    ensure_not_mounted(device_path)?;
+
     let binary = opts.fs_type.mkfs_binary();
     let mut cmd = Command::new(binary);
-
-    // Add label if provided
-    if let Some(ref label) = opts.label {
-        match opts.fs_type {
-            FormatFsType::Ext4 | FormatFsType::Btrfs | FormatFsType::Xfs => {
-                cmd.args(["-L", label]);
-            }
-            FormatFsType::Fat32 => {
-                cmd.args(["-n", label]);
-            }
-            FormatFsType::ExFat => {
-                cmd.args(["-n", label]);
-            }
-            FormatFsType::Ntfs => {
-                cmd.args(["-L", label]);
-            }
-        }
-    }
-
-    // Force / suppress prompts
-    match opts.fs_type {
-        FormatFsType::Ext4 => {
-            cmd.arg("-F");
-        }
-        FormatFsType::Ntfs => {
-            cmd.arg("-Q"); // quick format
-        }
-        FormatFsType::Btrfs => {
-            cmd.arg("-f");
-        }
-        FormatFsType::Xfs => {
-            cmd.arg("-f");
-        }
-        _ => {}
-    }
-
-    cmd.arg(device_path);
+    cmd.args(build_format_argv(&opts.fs_type, opts.label.as_deref(), device_path));
 
     log::info!("Running: {:?}", cmd);
-    let status = cmd.status().with_context(|| format!("Failed to run {}", binary))?;
+    let status = cmd
+        .status()
+        .with_context(|| format!("Failed to run {}", binary))?;
 
     if !status.success() {
         anyhow::bail!(
@@ -161,7 +253,39 @@ where
     use std::io::{Read, Write};
     use std::time::Instant;
 
-    let source_size = get_block_device_size(source).unwrap_or(0);
+    validate_block_device(source)?;
+    validate_block_device(dest)?;
+    ensure_not_mounted(dest)?;
+
+    // Never allow a clone to target its own source — that would silently
+    // destroy the data being copied.
+    let same = match (std::fs::canonicalize(source), std::fs::canonicalize(dest)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => source == dest,
+    };
+    if same {
+        anyhow::bail!(
+            "Source and destination are the same device ({})",
+            source.display()
+        );
+    }
+
+    // Refuse to clone onto a destination that is smaller than the source; doing
+    // so would truncate the image and produce a corrupt copy.
+    let source_size_opt = get_block_device_size(source);
+    if let (Some(s), Some(d)) = (source_size_opt, get_block_device_size(dest)) {
+        if d < s {
+            anyhow::bail!(
+                "Destination {} ({} bytes) is smaller than source {} ({} bytes)",
+                dest.display(),
+                d,
+                source.display(),
+                s
+            );
+        }
+    }
+    let source_size = source_size_opt.unwrap_or(0);
+
     let mut src = std::fs::File::open(source)
         .with_context(|| format!("Opening source {}", source.display()))?;
     let mut dst = std::fs::OpenOptions::new()
@@ -199,14 +323,23 @@ where
     }
 
     dst.flush()?;
+    // Ensure the copied data is actually on the destination medium, not just in
+    // the kernel page cache — essential for a forensic clone.
+    dst.sync_all()
+        .with_context(|| format!("Syncing destination {}", dest.display()))?;
     Ok(())
 }
 
 /// Securely wipe `device_path` using the given `WipeMode`.
+///
+/// `device_path` is validated to be a real `/dev` block device and must not be
+/// mounted.
 pub fn wipe_partition<F>(device_path: &Path, mode: WipeMode, mut on_progress: F) -> Result<()>
 where
     F: FnMut(CloneProgress),
 {
+    validate_block_device(device_path)?;
+    ensure_not_mounted(device_path)?;
     match mode {
         WipeMode::Zeros => wipe_with_fill(device_path, 0x00, &mut on_progress),
         WipeMode::Random => wipe_with_random(device_path, &mut on_progress),
@@ -225,7 +358,21 @@ where
     use std::io::Write;
     use std::time::Instant;
 
-    let device_size = get_block_device_size(device_path).unwrap_or(0);
+    // Refuse to "wipe" a device whose size we cannot determine — otherwise the
+    // loop below would exit immediately and silently report success without
+    // overwriting anything.
+    let device_size = get_block_device_size(device_path).with_context(|| {
+        format!(
+            "Cannot determine size of {}; refusing to wipe",
+            device_path.display()
+        )
+    })?;
+    if device_size == 0 {
+        anyhow::bail!(
+            "Device {} reports zero size; refusing to wipe",
+            device_path.display()
+        );
+    }
     let mut dst = std::fs::OpenOptions::new()
         .write(true)
         .open(device_path)
@@ -263,6 +410,8 @@ where
         });
     }
     dst.flush()?;
+    dst.sync_all()
+        .with_context(|| format!("Syncing {} after wipe", device_path.display()))?;
     Ok(())
 }
 
@@ -273,8 +422,20 @@ where
     use std::io::{Read, Write};
     use std::time::Instant;
 
-    let device_size = get_block_device_size(device_path).unwrap_or(0);
-    let mut urandom = std::fs::File::open("/dev/urandom")?;
+    let device_size = get_block_device_size(device_path).with_context(|| {
+        format!(
+            "Cannot determine size of {}; refusing to wipe",
+            device_path.display()
+        )
+    })?;
+    if device_size == 0 {
+        anyhow::bail!(
+            "Device {} reports zero size; refusing to wipe",
+            device_path.display()
+        );
+    }
+    let mut urandom = std::fs::File::open("/dev/urandom")
+        .context("Opening /dev/urandom for random wipe")?;
     let mut dst = std::fs::OpenOptions::new()
         .write(true)
         .open(device_path)
@@ -313,6 +474,8 @@ where
         });
     }
     dst.flush()?;
+    dst.sync_all()
+        .with_context(|| format!("Syncing {} after random wipe", device_path.display()))?;
     Ok(())
 }
 
@@ -338,7 +501,7 @@ fn get_block_device_size(device_path: &Path) -> Option<u64> {
         let fd = file.as_raw_fd();
         let mut size: u64 = 0;
         let ret =
-            unsafe { libc_ioctl_u64(fd, BLKGETSIZE64, &mut size as *mut u64 as *mut libc_c_void) };
+            unsafe { libc_ioctl_u64(fd, BLKGETSIZE64, &mut size as *mut u64 as *mut LibcCVoid) };
         if ret == 0 { Some(size) } else { None }
     }
     #[cfg(not(target_os = "linux"))]
@@ -351,7 +514,7 @@ fn get_block_device_size(device_path: &Path) -> Option<u64> {
 unsafe fn libc_ioctl_u64(
     fd: std::os::unix::io::RawFd,
     request: u64,
-    arg: *mut libc_c_void,
+    arg: *mut LibcCVoid,
 ) -> i32 {
     extern "C" {
         fn ioctl(fd: std::ffi::c_int, request: u64, ...) -> std::ffi::c_int;
@@ -360,7 +523,7 @@ unsafe fn libc_ioctl_u64(
 }
 
 #[cfg(target_os = "linux")]
-type libc_c_void = std::ffi::c_void;
+type LibcCVoid = std::ffi::c_void;
 
 #[cfg(test)]
 mod tests {
@@ -396,5 +559,125 @@ mod tests {
             eta_secs: None,
         };
         assert_eq!(p.fraction(), 0.0);
+    }
+
+    // ── Device-path validation (pure, no filesystem access) ──────────────────
+
+    #[test]
+    fn valid_device_paths_accepted() {
+        assert!(is_valid_device_path(Path::new("/dev/sda")));
+        assert!(is_valid_device_path(Path::new("/dev/sda1")));
+        assert!(is_valid_device_path(Path::new("/dev/nvme0n1p3")));
+        assert!(is_valid_device_path(Path::new("/dev/mmcblk0")));
+        assert!(is_valid_device_path(Path::new("/dev/mapper/cryptroot")));
+        assert!(is_valid_device_path(Path::new("/dev/disk/by-id/usb-foo")));
+    }
+
+    #[test]
+    fn invalid_device_paths_rejected() {
+        // Not under /dev
+        assert!(!is_valid_device_path(Path::new("/home/user/file.img")));
+        assert!(!is_valid_device_path(Path::new("sda")));
+        assert!(!is_valid_device_path(Path::new("")));
+        // Bare /dev directory
+        assert!(!is_valid_device_path(Path::new("/dev/")));
+        assert!(!is_valid_device_path(Path::new("/dev")));
+        // Path traversal
+        assert!(!is_valid_device_path(Path::new("/dev/../etc/passwd")));
+        assert!(!is_valid_device_path(Path::new("/dev/disk/../../etc/shadow")));
+        // Leading dash on the node name (option-injection guard)
+        assert!(!is_valid_device_path(Path::new("/dev/-rf")));
+    }
+
+    // ── mkfs argv builder (no shell, no interpolation) ───────────────────────
+
+    #[test]
+    fn format_argv_ext4_with_label() {
+        let argv = build_format_argv(
+            &FormatFsType::Ext4,
+            Some("DATA"),
+            Path::new("/dev/sdb1"),
+        );
+        let expect: Vec<OsString> = ["-L", "DATA", "-F", "/dev/sdb1"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(argv, expect);
+    }
+
+    #[test]
+    fn format_argv_fat32_uses_n_flag() {
+        let argv = build_format_argv(
+            &FormatFsType::Fat32,
+            Some("BOOT"),
+            Path::new("/dev/sdc1"),
+        );
+        let expect: Vec<OsString> = ["-n", "BOOT", "/dev/sdc1"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(argv, expect);
+    }
+
+    #[test]
+    fn format_argv_no_label() {
+        let argv = build_format_argv(&FormatFsType::Xfs, None, Path::new("/dev/sdd1"));
+        let expect: Vec<OsString> =
+            ["-f", "/dev/sdd1"].iter().map(OsString::from).collect();
+        assert_eq!(argv, expect);
+    }
+
+    #[test]
+    fn format_argv_ntfs_quick() {
+        let argv = build_format_argv(&FormatFsType::Ntfs, None, Path::new("/dev/sde1"));
+        let expect: Vec<OsString> =
+            ["-Q", "/dev/sde1"].iter().map(OsString::from).collect();
+        assert_eq!(argv, expect);
+    }
+
+    #[test]
+    fn format_argv_treats_label_as_single_arg() {
+        // A malicious label must never be split into multiple arguments or be
+        // interpreted as an option: it is always exactly one argv element right
+        // after the flag.
+        let argv = build_format_argv(
+            &FormatFsType::Ext4,
+            Some("-F /dev/sda ; rm -rf /"),
+            Path::new("/dev/sdf1"),
+        );
+        assert_eq!(argv[0], OsString::from("-L"));
+        assert_eq!(argv[1], OsString::from("-F /dev/sda ; rm -rf /"));
+        // Device is still the last element and unchanged.
+        assert_eq!(argv.last().unwrap(), &OsString::from("/dev/sdf1"));
+    }
+
+    // ── Destructive ops reject bogus targets without touching real hardware ──
+
+    #[test]
+    fn format_rejects_non_dev_path() {
+        let opts = FormatOpts {
+            fs_type: FormatFsType::Ext4,
+            label: None,
+        };
+        let err = format_partition(Path::new("/tmp/not-a-device"), &opts).unwrap_err();
+        assert!(err.to_string().contains("not a valid /dev"));
+    }
+
+    #[test]
+    fn wipe_rejects_non_dev_path() {
+        let err = wipe_partition(Path::new("/tmp/not-a-device"), WipeMode::Zeros, |_| {})
+            .unwrap_err();
+        assert!(err.to_string().contains("not a valid /dev"));
+    }
+
+    #[test]
+    fn clone_rejects_non_dev_paths() {
+        let err = clone_partition(
+            Path::new("/tmp/src.img"),
+            Path::new("/tmp/dst.img"),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("not a valid /dev"));
     }
 }

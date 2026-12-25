@@ -61,6 +61,9 @@ jobs:
           echo "ISO_NAME=$ISO_NAME" >> "$GITHUB_ENV"
 
       - name: Compute SHA-256 checksum
+        # Non-blocking: the ISO is the artifact that matters, so a checksum
+        # hiccup must never prevent the release from publishing the ISO below.
+        continue-on-error: true
         run: |
           sha256sum "$ISO_NAME" > "$ISO_NAME.sha256"
           cat "$ISO_NAME.sha256"
@@ -71,6 +74,9 @@ jobs:
           name: IronKey ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+          # Don't fail the publish if an expected file is missing (e.g. the
+          # checksum step above was skipped/failed); still upload the ISO.
+          fail_on_unmatched_files: false
           body: |
             ## IronKey ${{ github.ref_name }}
 

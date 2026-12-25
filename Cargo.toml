@@ -5,13 +5,14 @@ members = [
     "ironkey-ui",
     "ironkey-drives",
     "ironkey-mount",
+    "ironkey-recovery",
     "ironkey-browser",
     "ironkey-terminal",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "1.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 authors = ["IronKey Contributors"]

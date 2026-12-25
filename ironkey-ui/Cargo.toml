@@ -13,5 +13,6 @@ iced = { version = "0.14", features = ["image", "tokio"] }
 sysinfo = "0.38"
 ironkey-drives = { path = "../ironkey-drives" }
 ironkey-mount = { path = "../ironkey-mount" }
+ironkey-recovery = { path = "../ironkey-recovery" }
 ironkey-browser = { path = "../ironkey-browser" }
 ironkey-terminal = { path = "../ironkey-terminal" }

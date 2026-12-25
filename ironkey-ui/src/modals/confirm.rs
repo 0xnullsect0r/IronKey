@@ -1,6 +1,6 @@
 //! Generic confirmation modal (yes/no dialog).
 
-use iced::{Element, Length};
+use iced::Element;
 use iced::widget::{button, column, container, row, text, Space};
 use crate::app::Message;
 use crate::theme;

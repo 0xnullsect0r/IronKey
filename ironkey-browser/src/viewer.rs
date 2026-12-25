@@ -66,14 +66,24 @@ pub fn view_file(path: &Path) -> Result<ViewedContent> {
         .with_context(|| format!("Stat {}", path.display()))?;
     let file_size = meta.len();
 
-    let mut f = std::fs::File::open(path)
+    let f = std::fs::File::open(path)
         .with_context(|| format!("Opening {}", path.display()))?;
 
-    let to_read = (file_size as usize).min(MAX_VIEW_BYTES);
-    let mut buf = vec![0u8; to_read];
-    let bytes_read = f.read(&mut buf)?;
-    buf.truncate(bytes_read);
-    let truncated = file_size as usize > MAX_VIEW_BYTES;
+    // Read at most MAX_VIEW_BYTES regardless of the reported size. Using a
+    // length-limited reader + read_to_end avoids two bugs: a single `read()`
+    // can return a short count (leaving most of the buffer unfilled), and the
+    // reported size can be wrong or zero for special files (block devices,
+    // procfs). The cap guarantees we never allocate more than MAX_VIEW_BYTES,
+    // so opening a 100 GB file cannot exhaust memory.
+    let mut buf = Vec::new();
+    let mut limited = f.take(MAX_VIEW_BYTES as u64);
+    let bytes_read = limited
+        .read_to_end(&mut buf)
+        .with_context(|| format!("Reading {}", path.display()))?;
+
+    // We treat the view as truncated whenever we stopped at the cap; there may
+    // be more data beyond it.
+    let truncated = bytes_read >= MAX_VIEW_BYTES || file_size > bytes_read as u64;
 
     // Decide render mode
     if is_text_content(&buf) {
@@ -156,15 +166,48 @@ mod tests {
     }
 
     #[test]
-    fn view_existing_file() {
-        let content = view_file(Path::new("/etc/hostname")).unwrap_or_else(|_| ViewedContent {
-            mode: ViewMode::Text,
-            text: Some("n/a".to_string()),
-            hex_lines: Vec::new(),
-            file_size: 0,
-            bytes_read: 0,
-            truncated: false,
-        });
-        let _ = content;
+    fn view_text_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("hello.txt");
+        std::fs::write(&f, b"hello ironkey\n").unwrap();
+
+        let content = view_file(&f).unwrap();
+        assert_eq!(content.mode, ViewMode::Text);
+        assert_eq!(content.text.as_deref(), Some("hello ironkey\n"));
+        assert_eq!(content.file_size, 14);
+        assert!(!content.truncated);
+    }
+
+    #[test]
+    fn view_binary_file_uses_hex() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("blob.bin");
+        std::fs::write(&f, [0x00, 0x01, 0x02, 0xFF, 0x41]).unwrap();
+
+        let content = view_file(&f).unwrap();
+        assert_eq!(content.mode, ViewMode::Hex);
+        assert!(content.text.is_none());
+        assert!(!content.hex_lines.is_empty());
+    }
+
+    #[test]
+    fn view_caps_bytes_read_and_marks_truncated() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("big.bin");
+        // One byte larger than the cap.
+        let data = vec![0x41u8; MAX_VIEW_BYTES + 1];
+        std::fs::write(&f, &data).unwrap();
+
+        let content = view_file(&f).unwrap();
+        // Never read (or allocate) more than the cap, even for a bigger file.
+        assert_eq!(content.bytes_read, MAX_VIEW_BYTES);
+        assert!(content.truncated);
+        assert_eq!(content.file_size, (MAX_VIEW_BYTES + 1) as u64);
+    }
+
+    #[test]
+    fn view_missing_file_is_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(view_file(&dir.path().join("absent")).is_err());
     }
 }
