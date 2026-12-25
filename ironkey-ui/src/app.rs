@@ -1326,7 +1326,7 @@ impl IronKeyApp {
     // ──────────────────────────────────────────────────────────────────────────
 
     fn view_header(&self) -> Element<'_, Message> {
-        let logo = text("◈ IRONKEY  v0.1.0")
+        let logo = text(concat!("◈ IRONKEY  v", env!("CARGO_PKG_VERSION")))
             .size(18)
             .color(theme::ACCENT_PRIMARY);
 

@@ -79,7 +79,7 @@ fn view_file_toolbar(app: &IronKeyApp) -> Element<'_, Message> {
     }
 
     row![
-        tbtn("📁+",    Message::FileNewFolderStart,     true),
+        tbtn("+Dir",    Message::FileNewFolderStart,     true),
         tbtn("Copy",   Message::FileCopySelected,        has_sel),
         tbtn("Cut",    Message::FileCutSelected,         has_sel),
         tbtn("Paste",  Message::FilePasteSelected,       has_clip),
@@ -156,6 +156,7 @@ fn view_breadcrumb(app: &IronKeyApp) -> Element<'_, Message> {
                 segments.push(
                     button(text("/").size(12).color(theme::ACCENT_PRIMARY))
                         .on_press(Message::NavigateTo(p))
+                        .style(theme::list_button_style)
                         .padding([1, 4])
                         .into(),
                 );
@@ -168,6 +169,7 @@ fn view_breadcrumb(app: &IronKeyApp) -> Element<'_, Message> {
                 segments.push(
                     button(text(label).size(12).color(theme::ACCENT_PRIMARY))
                         .on_press(Message::NavigateTo(p))
+                        .style(theme::list_button_style)
                         .padding([1, 4])
                         .into(),
                 );
@@ -235,6 +237,7 @@ fn view_file_list(app: &IronKeyApp) -> Element<'_, Message> {
             .spacing(4),
         )
         .on_press(Message::FileActivated(activate_idx))
+        .style(theme::list_button_style)
         .padding([3, 4])
         .width(Length::Fill);
 
@@ -248,20 +251,20 @@ fn view_file_list(app: &IronKeyApp) -> Element<'_, Message> {
 
 fn file_icon(kind: &FileKind, ext: Option<&str>) -> &'static str {
     match kind {
-        FileKind::Directory => "📁",
-        FileKind::Symlink => "🔗",
+        FileKind::Directory => "▸",
+        FileKind::Symlink => "↪",
         FileKind::Other => "❓",
         FileKind::RegularFile => match ext {
-            Some("rs") => "🦀",
-            Some("txt") | Some("md") | Some("log") => "📄",
-            Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("bmp") | Some("svg") => "🖼",
-            Some("zip") | Some("tar") | Some("gz") | Some("xz") | Some("bz2") | Some("zst") => "📦",
-            Some("py") | Some("js") | Some("ts") | Some("go") | Some("c") | Some("cpp") | Some("h") => "📝",
+            Some("rs") => "·",
+            Some("txt") | Some("md") | Some("log") => "·",
+            Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("bmp") | Some("svg") => "▤",
+            Some("zip") | Some("tar") | Some("gz") | Some("xz") | Some("bz2") | Some("zst") => "▥",
+            Some("py") | Some("js") | Some("ts") | Some("go") | Some("c") | Some("cpp") | Some("h") => "·",
             Some("json") | Some("toml") | Some("yaml") | Some("yml") | Some("xml") => "⚙",
-            Some("sh") | Some("bash") | Some("zsh") => "🐚",
-            Some("pdf") => "📕",
-            Some("iso") | Some("img") => "💿",
-            _ => "📄",
+            Some("sh") | Some("bash") | Some("zsh") => "$",
+            Some("pdf") => "▤",
+            Some("iso") | Some("img") => "◎",
+            _ => "·",
         },
     }
 }

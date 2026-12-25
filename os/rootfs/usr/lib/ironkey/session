@@ -1,0 +1,36 @@
+#!/bin/bash
+# IronKey kiosk session, run by ironkey.service as the unprivileged "ironkey"
+# user on tty1. cage (wlroots) refuses to run as root, so the compositor runs
+# as this user and the app itself is elevated through a single sudo rule
+# (/etc/sudoers.d/ironkey) — it needs root for raw disk access.
+#
+# cage 0.1.x does not exit when wlroots cannot drive the GPU (e.g. QEMU std-VGA,
+# or simpledrm under nomodeset: no PRIME import); it just hangs. So we watch
+# for the app to come up and, if it doesn't, kill cage and exit non-zero.
+# The unit's OnFailure= then drops to a root shell on tty1 with every CLI
+# recovery tool available.
+set -u
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+STARTUP_TIMEOUT="${IRONKEY_STARTUP_TIMEOUT:-30}"
+
+/usr/bin/cage -s -- /usr/bin/sudo -n \
+    --preserve-env=WAYLAND_DISPLAY,XDG_RUNTIME_DIR,RUST_LOG,WGPU_BACKEND,ICED_BACKEND \
+    /usr/bin/ironkey &
+CAGE=$!
+
+for ((i = 0; i < STARTUP_TIMEOUT; i++)); do
+    if ! kill -0 "$CAGE" 2>/dev/null; then
+        wait "$CAGE"; rc=$?
+        echo "ironkey-session: cage exited early (rc=$rc)" >&2
+        exit $(( rc == 0 ? 1 : rc ))
+    fi
+    if pgrep -x ironkey >/dev/null; then
+        wait "$CAGE"; exit $?
+    fi
+    sleep 1
+done
+
+echo "ironkey-session: GUI did not start within ${STARTUP_TIMEOUT}s (no usable GPU/DRM?); falling back to the text console" >&2
+kill "$CAGE" 2>/dev/null; sleep 2; kill -9 "$CAGE" 2>/dev/null
+exit 1

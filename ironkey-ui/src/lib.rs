@@ -32,7 +32,7 @@ pub fn run() -> iced::Result {
     }
 
     iced::application(boot, update, view)
-        .title("IronKey v0.1.0")
+        .title(concat!("IronKey v", env!("CARGO_PKG_VERSION")))
         .theme(app_theme)
         .subscription(subscription)
         .window(window::Settings {

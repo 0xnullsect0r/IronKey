@@ -1,0 +1,4 @@
+# The kiosk compositor runs as "ironkey"; the IronKey app needs root for raw
+# block-device access. Only this one binary is allowed, without a password.
+Defaults:ironkey env_keep += "WAYLAND_DISPLAY XDG_RUNTIME_DIR RUST_LOG WGPU_BACKEND ICED_BACKEND"
+ironkey ALL=(root) NOPASSWD: /usr/bin/ironkey

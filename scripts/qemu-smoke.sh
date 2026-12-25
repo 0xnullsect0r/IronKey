@@ -50,20 +50,20 @@ FAIL_PATTERNS=(
     "VFS: Unable to mount root"
     "end Kernel panic"
     "No working init found"
+    "Attempted to kill init"
+    "can't execute '/"
+    "Target filesystem doesn't have requested"
 )
 
 # Strings that indicate the system booted far enough to be considered sane.
 PROGRESS_PATTERNS=(
-    "live-boot"
-    "Debian GNU/Linux"
-    "systemd\\["
-    "Welcome to"
+    # Only signs that the REAL root (squashfs) is running count. GRUB's
+    # "Welcome to GRUB!" or initramfs messages must not pass: a broken live
+    # root still gets that far before panicking.
+    "Debian GNU/Linux 12"
+    "systemd\\[1\\]:"
     "Reached target"
-    "Starting Live"
-    "Freeing unused kernel"
-    "Run /init as init process"
-    "mount: mounting"
-    "ironkey"
+    "login:"
 )
 
 # ---------------------------------------------------------------------------

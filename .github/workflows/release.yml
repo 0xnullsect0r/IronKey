@@ -27,36 +27,35 @@ jobs:
             xorriso \
             mtools
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry
+      # Build the binary inside Debian bookworm so it links against the same
+      # glibc (2.36) as the live image. Building on the ubuntu-latest host
+      # would pull in newer glibc symbols the ISO cannot satisfy.
+      - name: Cache Cargo (bookworm)
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+            .cargo-bookworm
+            target-bookworm
+          key: bookworm-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+            bookworm-cargo-
 
-      - name: Cache build artifacts
-        uses: actions/cache@v4
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-build-
-
-      - name: Build IronKey binary
-        run: cargo build -p ironkey-app --release
+      - name: Build IronKey binary (bookworm)
+        run: |
+          mkdir -p .cargo-bookworm target-bookworm
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e CARGO_HOME=/src/.cargo-bookworm -e CARGO_TARGET_DIR=/src/target-bookworm \
+            -e PATH=/usr/local/cargo/bin:/usr/bin:/bin -e RUSTUP_HOME=/usr/local/rustup -e RUSTUP_TOOLCHAIN=stable \
+            -v "$PWD:/src" -w /src rust:1-bookworm \
+            cargo build -p ironkey-app --release --locked
+          ls -la target-bookworm/release/ironkey
 
       - name: Build IronKey ISO
         run: |
           ISO_NAME="ironkey-${{ github.ref_name }}.iso"
           # Pass the pre-built binary path so build.sh skips the cargo step.
           # Also preserve PATH so any tools installed in ~/.cargo/bin are reachable.
-          sudo env PATH="$PATH" IRONKEY_PREBUILT="$(pwd)/target/release/ironkey" \
+          sudo env PATH="$PATH" IRONKEY_PREBUILT="$(pwd)/target-bookworm/release/ironkey" \
             bash os/build.sh "$ISO_NAME"
           echo "ISO_NAME=$ISO_NAME" >> "$GITHUB_ENV"
 

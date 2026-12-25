@@ -58,7 +58,7 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
 }
 
 fn drive_row<'a>(drive: &'a DriveInfo, idx: usize) -> Element<'a, Message> {
-    let icon = if drive.rotational { "💿" } else { "⚡" };
+    let icon = if drive.rotational { "◎" } else { "▣" };
     let kind = if drive.removable { "USB" } else if drive.rotational { "HDD" } else { "SSD" };
     let model = drive.model.as_deref().unwrap_or("Unknown");
     let size = format_size(drive.size_bytes);
@@ -80,6 +80,7 @@ fn drive_row<'a>(drive: &'a DriveInfo, idx: usize) -> Element<'a, Message> {
         .align_y(iced::Center),
     )
     .on_press(Message::DriveToggled(idx))
+    .style(theme::list_button_style)
     .width(Length::Fill)
     .padding([3, 6])
     .into()
@@ -90,11 +91,11 @@ fn partition_row<'a>(
     app: &'a IronKeyApp,
 ) -> Element<'a, Message> {
     let status_icon = match &part.status {
-        PartitionStatus::Mounted(_) => "🟢",
-        PartitionStatus::Unmounted => "🟡",
-        PartitionStatus::Encrypted => "🔵",
+        PartitionStatus::Mounted(_) => "●",
+        PartitionStatus::Unmounted => "○",
+        PartitionStatus::Encrypted => "◆",
         PartitionStatus::Unformatted => "⚪",
-        PartitionStatus::Error(_) => "🔴",
+        PartitionStatus::Error(_) => "✖",
     };
 
     let fs = part.filesystem.as_deref().unwrap_or("?");
@@ -132,6 +133,7 @@ fn partition_row<'a>(
         .spacing(0),
     )
     .on_press(Message::PartitionSelected(dev))
+    .style(theme::list_button_style)
     .width(Length::Fill)
     .padding([2, 4])
     .into()

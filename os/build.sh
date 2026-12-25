@@ -222,6 +222,10 @@ chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
 #                 efibootmgr syslinux os-prober
 #   new features: chntpw (reset Windows passwords), kexec-tools (boot installed
 #                 OS without reboot), os-prober (detect installed OSes)
+#   graphics    : Mesa (llvmpipe/lavapipe + HW drivers), EGL/GBM/Vulkan loaders,
+#                 Wayland/xkb client libs, a font, GPU firmware. Without these
+#                 cage/wlroots cannot create a renderer ("Failed to open any DRM
+#                 device") and the kiosk UI never appears.
 #   system      : htop lsof psmisc strace pciutils usbutils
 #   text/editors: jq gawk nano vim micro
 #   fetch deps  : curl ca-certificates xz-utils unzip (for Step 3a-ter)
@@ -233,7 +237,10 @@ chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends \
         -o Dpkg::Options::="--force-confold" \
         -o Dpkg::Options::="--force-confdef" \
-        cage zsh dbus-user-session firmware-realtek \
+        cage xwayland zsh dbus-user-session firmware-realtek sudo procps \
+        libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgbm1 mesa-vulkan-drivers libvulkan1 \
+        libxkbcommon0 xkb-data libwayland-client0 libwayland-cursor0 libwayland-egl1 fonts-dejavu-core \
+        firmware-amd-graphics firmware-misc-nonfree \
         bat fd-find ripgrep hexyl sd age \
         gdisk parted gparted \
         e2fsprogs dosfstools exfatprogs ntfs-3g btrfs-progs xfsprogs f2fs-tools \
@@ -351,10 +358,23 @@ ok "Image trimmed"
 # conffile tracking involved — we write directly to the filesystem).
 info "Copying rootfs config files…"
 cp -r "$SCRIPT_DIR/rootfs/etc/." "$ROOTFS_DIR/etc/"
+cp -r "$SCRIPT_DIR/rootfs/usr/." "$ROOTFS_DIR/usr/"
+chmod 755 "$ROOTFS_DIR/usr/lib/ironkey/session"
+chmod 440 "$ROOTFS_DIR/etc/sudoers.d/ironkey"
+chroot "$ROOTFS_DIR" visudo -cf /etc/sudoers.d/ironkey >/dev/null \
+    || err "sudoers.d/ironkey failed visudo validation"
+# Kiosk user: cage/wlroots refuses to run as root, so the compositor runs as
+# this unprivileged user (seat access via logind); only /usr/bin/ironkey is
+# elevated through sudo.
+chroot "$ROOTFS_DIR" id ironkey >/dev/null 2>&1 || \
+    chroot "$ROOTFS_DIR" useradd --system --create-home --home-dir /var/lib/ironkey \
+        --shell /usr/sbin/nologin --groups video,input,render ironkey
+chmod 644 "$ROOTFS_DIR/etc/systemd/system/ironkey-console.service"
 chmod 644 "$ROOTFS_DIR/etc/live/boot.conf"
 chmod 644 "$ROOTFS_DIR/etc/zsh/zshrc.local"            2>/dev/null || true
 chmod 644 "$ROOTFS_DIR/etc/zsh/ironkey-aliases.zsh"  2>/dev/null || true
 chmod 644 "$ROOTFS_DIR/etc/starship.toml"             2>/dev/null || true
+chmod 644 "$ROOTFS_DIR/etc/systemd/system/ironkey.service" "$ROOTFS_DIR/etc/default/locale"
 ok "Config files copied"
 
 # ── Verify the systemd binary is actually present ─────────────────────────────
@@ -418,17 +438,27 @@ info "Packing rootfs into squashfs…"
 # ISO_DIR maps to the root of the ISO, so this path is correct.
 SQUASHFS="${ISO_DIR}/live/filesystem.squashfs"
 mkdir -p "${ISO_DIR}/live"
+# Exclude the CONTENTS of the API filesystems, never the directories: the
+# initramfs moves /proc, /sys, /dev and /run into the new root, and if the
+# mount points are missing /init fails ("mount: /root/proc: mount point does
+# not exist") and the kernel panics with "Attempted to kill init".
+mkdir -p "$ROOTFS_DIR"/{proc,sys,dev,run,tmp}
 mksquashfs "$ROOTFS_DIR" "$SQUASHFS" \
     -comp zstd -Xcompression-level 19 \
     -noappend \
-    -e "$ROOTFS_DIR/proc" \
-    -e "$ROOTFS_DIR/sys" \
-    -e "$ROOTFS_DIR/dev" \
-    -e "$ROOTFS_DIR/run"
+    -wildcards \
+    -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
+for d in proc sys dev run tmp; do
+    unsquashfs -l "$SQUASHFS" "/$d" 2>/dev/null | grep -qx "squashfs-root/$d" \
+        || err "squashfs is missing the /$d mount point"
+done
 ok "squashfs: $(du -sh "$SQUASHFS" | cut -f1)"
 
-# filesystem.module tells live-boot the overlay type so it doesn't have to guess
-echo "squashfs" > "${ISO_DIR}/live/filesystem.module"
+# filesystem.module is the list of image FILENAMES live-boot stacks into the
+# root overlay (one per line). It must name the squashfs itself; writing the
+# word "squashfs" here makes live-boot look for /live/squashfs, mount nothing,
+# and fall back to the initramfs as root -> "can't execute /sbin/init" panic.
+echo "$(basename "$SQUASHFS")" > "${ISO_DIR}/live/filesystem.module"
 
 # ── Step 5: Copy kernel and initramfs ────────────────────────────────────────
 info "Copying kernel and initramfs…"

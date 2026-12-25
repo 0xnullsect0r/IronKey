@@ -109,3 +109,23 @@ pub fn danger_button_style(_theme: &Theme) -> iced::widget::button::Style {
         snap: false,
     }
 }
+
+/// Transparent list-row button (drive/partition/file rows, breadcrumbs).
+/// The default primary button style paints an ACCENT_PRIMARY background,
+/// which hides rows whose text is also ACCENT_PRIMARY.
+pub fn list_button_style(
+    _theme: &Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    use iced::widget::button::{Status, Style};
+    let background = match status {
+        Status::Hovered | Status::Pressed => Some(iced::Background::Color(BG_ELEVATED)),
+        _ => None,
+    };
+    Style {
+        background,
+        text_color: TEXT_PRIMARY,
+        border: iced::Border { color: Color::TRANSPARENT, width: 0.0, radius: 2.0.into() },
+        ..Style::default()
+    }
+}

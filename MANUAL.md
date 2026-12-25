@@ -158,12 +158,21 @@ these entries:
 After the kernel and `systemd` come up, `cage` launches IronKey full screen. The
 `ironkey.service` unit:
 
-- Runs as root on `/dev/tty1`, ordered after udev has settled so all disks and input
-  devices are enumerated.
-- Launches `cage -s -- /usr/bin/ironkey`. The `-s` flag **allows VT switching**, so you
-  can reach a raw login shell on another virtual terminal (e.g. `Ctrl+Alt+F2`) if you
-  need a full interactive TTY.
-- Restarts automatically on failure.
+- Runs on `/dev/tty1`, ordered after udev has settled so all disks and input devices
+  are enumerated.
+- Runs the compositor (`cage`, which refuses to run as root) as the unprivileged
+  `ironkey` user with a logind seat session; the IronKey app itself is started as
+  root through a single sudo rule (`/etc/sudoers.d/ironkey`) because it needs raw
+  disk access.
+- Composites and renders on the CPU (`WLR_RENDERER=pixman`, `ICED_BACKEND=tiny-skia`),
+  so no working 3D driver is needed.
+- `cage -s` **allows VT switching**.
+
+**If the GUI cannot start** (no usable KMS GPU driver, e.g. the `nomodeset` safe-video
+entry or a VM's plain std-VGA adapter), IronKey does not leave you at a blank screen:
+after ~30 s it drops to a **root shell on tty1** with a yellow notice. Every CLI
+recovery tool (ddrescue, photorec, testdisk, chntpw, cryptsetup, dislocker, …) is
+available there. `journalctl -u ironkey` shows why the GUI failed.
 
 The IronKey window shows a **header bar** (logo, live CPU %, RAM used/total, clock),
 the **four panels**, and a **status bar** at the bottom.
@@ -614,10 +623,18 @@ writes to those target disks complete.
 
 ### The screen goes blank or garbled right after selecting "IronKey"
 
-Use the **"IronKey (safe video — nomodeset)"** GRUB entry. The normal entry forces a
+Use the **"IronKey (safe video — nomodeset)"** GRUB entry. Under `nomodeset` there is no
+KMS driver, so the graphical interface falls back to the tty1 root shell (all CLI tools
+work). The normal entry forces a
 VGA text handoff (`gfxpayload=text`) and passes `video=efifb:on`, but some GPUs still
 need `nomodeset`. If it still fails, try the **verbose/debug** entry to read the kernel
 messages.
+
+### Running IronKey in a virtual machine
+
+Give the VM a **virtio-gpu** (QEMU `-vga virtio`), VMware SVGA or VirtualBox VMSVGA
+adapter. QEMU's default std-VGA (`bochs-drm`) lacks the DRM PRIME support the bundled
+wlroots needs, so on that adapter IronKey boots to the tty1 shell instead of the GUI.
 
 ### "No suitable video mode found" in GRUB
 

@@ -31,6 +31,22 @@ shell out to external tools and are best-effort by nature; see the notes below.
 - README rewritten to describe the recovery capabilities, add a responsible-use
   / legal notice, and point documentation at `www.aricummings.com/ironkey`.
 
+### Fixed (boot)
+
+- **The live ISO kernel-panicked on every boot** ("can't execute /sbin/init"):
+  `live/filesystem.module` named a non-existent image so live-boot mounted no
+  root, and the squashfs omitted the `/proc`, `/sys`, `/dev`, `/run` mount
+  points. Both fixed; the build now asserts the mount points exist.
+- **The kiosk GUI never started**: no graphics stack was installed, cage
+  refuses to run as root, and wlroots' GL path / iced's wgpu path fail on
+  software rendering. The image now ships Mesa, Xwayland and GPU firmware; cage
+  runs as an unprivileged `ironkey` user with the app elevated by one sudo
+  rule; rendering is CPU-only (pixman + tiny-skia).
+- If the GUI still can't start (no KMS driver), IronKey drops to an autologin
+  root shell on tty1 with all CLI tools instead of a blank screen.
+- The release binary is built in Debian bookworm so its glibc matches the
+  image; the QEMU smoke test no longer passes on GRUB's welcome text.
+
 ### Added
 
 - **Forensic integrity**: streaming SHA-256 + MD5 evidence hashing

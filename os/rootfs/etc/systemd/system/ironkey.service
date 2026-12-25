@@ -1,42 +1,45 @@
 [Unit]
 Description=IronKey Application
-# graphical.target pulls in display-manager.service; since we ARE the display
-# manager we must be ordered AFTER multi-user.target is reached and udev has
-# settled so DRM/input devices are all enumerated.
-After=multi-user.target systemd-udev-settle.service
+# We are the display manager: start once multi-user is up and udev has settled
+# so DRM/input devices are enumerated.
+After=multi-user.target systemd-udev-settle.service systemd-logind.service
 Wants=systemd-udev-settle.service
 # We own tty1; stop the getty from fighting cage for the same VT.
 Conflicts=getty@tty1.service
 After=getty@tty1.service
+# No usable GPU (or the GUI failed): give the user a root shell on tty1 with
+# all the CLI recovery tools instead of a blank screen.
+OnFailure=ironkey-console.service
 
 [Service]
 Type=simple
-User=root
+# cage/wlroots refuses to run as root. The session wrapper elevates only the
+# app via /etc/sudoers.d/ironkey. PAMName gives us a logind session on seat0
+# (DRM/input access, XDG_RUNTIME_DIR=/run/user/<uid>).
+User=ironkey
 PAMName=login
 TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
 StandardInput=tty
 StandardOutput=journal
 StandardError=journal
 
-# Wayland/cage requirements
-Environment=XDG_RUNTIME_DIR=/run/user/0
 Environment=RUST_LOG=info
-# Needed for DRM/KMS detection by wlroots (cage's compositor library)
+# Composite with pixman (CPU). wlroots 0.15's GLES path segfaults on
+# kms_swrast (no GL driver, e.g. virtio-gpu without virgl), and a 2D kiosk
+# needs no GPU compositing.
+Environment=WLR_RENDERER=pixman
+# Render the app with iced's CPU renderer: bookworm's Mesa GL lacks the
+# float16 shader capability iced_wgpu requires on llvmpipe, which panics.
+Environment=ICED_BACKEND=tiny-skia
 Environment=WLR_LIBINPUT_NO_DEVICES=1
-Environment=WLR_RENDERER_ALLOW_SOFTWARE=1
 
-# Ensure runtime dir exists and DRM module is loaded before cage starts
-ExecStartPre=/bin/mkdir -p /run/user/0
-ExecStartPre=/bin/chmod 700 /run/user/0
-ExecStartPre=-/sbin/modprobe drm
-ExecStartPre=-/sbin/modprobe drm_kms_helper
+ExecStartPre=-+/sbin/modprobe drm
+ExecStartPre=-+/sbin/modprobe drm_kms_helper
+ExecStart=/usr/lib/ironkey/session
 
-# Launch cage (Wayland kiosk compositor) with the IronKey binary.
-# -s: allow VT-switching so the user can reach a shell on tty2 if needed.
-ExecStart=/usr/bin/cage -s -- /usr/bin/ironkey
-
-Restart=on-failure
-RestartSec=5
+Restart=no
 
 [Install]
 WantedBy=graphical.target

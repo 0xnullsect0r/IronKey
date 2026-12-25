@@ -25,3 +25,5 @@ os/rootfs/vmlinuz
 .DS_Store
 .idea/
 .vscode/
+/target-bookworm
+/.cargo-bookworm

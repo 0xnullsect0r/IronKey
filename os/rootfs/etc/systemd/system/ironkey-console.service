@@ -1,0 +1,13 @@
+[Unit]
+Description=IronKey text console (fallback when the GUI cannot start)
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStartPre=-/bin/sh -c 'printf "\\n\\033[1;33mIronKey: the graphical interface could not start on this hardware.\\033[0m\\nAll recovery tools are available from this shell (see MANUAL / ironkey-help).\\nThe GUI log: journalctl -u ironkey\\n\\n" > /dev/tty1'
+ExecStart=-/sbin/agetty --autologin root --noclear tty1 linux
+Type=idle
+Restart=always
+UtmpIdentifier=tty1
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes

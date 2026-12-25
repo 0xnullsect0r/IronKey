@@ -188,11 +188,16 @@ IRONKEY_PREBUILT=target/release/ironkey sudo bash os/build.sh ironkey.iso
 ```bash
 qemu-system-x86_64 \
   -enable-kvm \
-  -m 2G \
+  -m 4G \
   -cpu host \
+  -vga virtio \
   -cdrom ironkey.iso \
   -boot d
 ```
+
+Use `-vga virtio`: with QEMU's default std-VGA the GUI can't start and IronKey falls
+back to a root shell on tty1. `scripts/qemu-smoke.sh ironkey.iso` runs a headless
+BIOS + UEFI boot test.
 
 ---
 
