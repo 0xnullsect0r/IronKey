@@ -12,6 +12,6 @@ thiserror.workspace = true
 log.workspace = true
 walkdir.workspace = true
 chrono.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 md-5 = "0.10"
 hex = "0.4"
