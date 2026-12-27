@@ -56,6 +56,14 @@ a `.sha256` file (about 12 min).
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
 | Windows password reset | yes (chntpw) | QEMU, v1.1.9 on an **NTFS** volume (ntfs-3g/fuseblk, as on real installs), and v1.1.8 on ext4, with a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
 
+## Verification of v1.1.10 (2026-12-27)
+
+- CI green, with format, clippy (now blocking) and 200 tests. Release v1.1.10:
+  `sha256sum -c` OK.
+- Regression check in QEMU: with a Debian 12 disk, DETECT INSTALLED OS → BOOT
+  kexec'd into Debian (`root=PARTUUID=… ro console=…` from its grub.cfg) and it
+  reached the login prompt.
+
 ## Verification of v1.1.9 (2026-12-27)
 
 - CI green (198 tests); release v1.1.9 `sha256sum -c` OK.
