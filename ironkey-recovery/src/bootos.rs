@@ -129,7 +129,7 @@ pub fn pick_kernel_initrd(entries: &[String]) -> Option<(String, String)> {
     let kernel = kernels.last()?;
 
     // Derive the version suffix (everything after the first '-').
-    let version = kernel.splitn(2, '-').nth(1);
+    let version = kernel.split_once('-').map(|x| x.1);
 
     // Find an initrd/initramfs, preferring one that shares the version suffix.
     let mut best_initrd: Option<&String> = None;

@@ -169,5 +169,5 @@ a `.sha256` file (about 12 min).
 - On a Secure Boot machine IronKey itself won't start (GRUB is unsigned), so the
   shim entries in the boot menu are only there for completeness.
 - Not yet tested on real hardware since the freeze fix.
-- Clippy is still non-blocking in CI (the workspace isn't clippy-clean). The format check
-  is blocking as of v1.1.5.
+- (Closed 2026-12-27) The workspace is clippy-clean. Format and clippy (`-D warnings`)
+  checks both block CI now.

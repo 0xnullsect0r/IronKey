@@ -116,8 +116,8 @@ fn is_physical_drive(name: &str) -> bool {
         return !(suffix.contains('p')
             && suffix
                 .split('p')
-                .last()
-                .map_or(false, |s| s.parse::<u32>().is_ok()));
+                .next_back()
+                .is_some_and(|s| s.parse::<u32>().is_ok()));
     }
 
     // SATA/IDE/USB (`sda`, `hda`, `vda`, …): drive name has no trailing digits
@@ -131,7 +131,7 @@ fn is_physical_drive(name: &str) -> bool {
 /// Format a bytes-per-second rate for display.
 pub fn format_rate(bps: u64) -> String {
     if bps == 0 {
-        return "0 B/s".to_string();
+        "0 B/s".to_string()
     } else if bps >= 1_073_741_824 {
         format!("{:.1} GB/s", bps as f64 / 1_073_741_824.0)
     } else if bps >= 1_048_576 {

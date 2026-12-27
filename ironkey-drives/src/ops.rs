@@ -403,11 +403,7 @@ where
             bytes_done,
             bytes_total: device_size,
             rate_bps,
-            eta_secs: if rate_bps > 0 {
-                Some(remaining / rate_bps)
-            } else {
-                None
-            },
+            eta_secs: remaining.checked_div(rate_bps),
         });
     }
     dst.flush()?;
@@ -467,11 +463,7 @@ where
             bytes_done,
             bytes_total: device_size,
             rate_bps,
-            eta_secs: if rate_bps > 0 {
-                Some(remaining / rate_bps)
-            } else {
-                None
-            },
+            eta_secs: remaining.checked_div(rate_bps),
         });
     }
     dst.flush()?;

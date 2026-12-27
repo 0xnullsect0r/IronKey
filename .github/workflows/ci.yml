@@ -50,11 +50,7 @@ jobs:
       - name: Format check
         run: cargo fmt --all --check
 
-      # Clippy runs with -D warnings but is non-blocking because the workspace
-      # has not yet been verified clippy-clean. Flip continue-on-error to false
-      # once the workspace passes clippy with no warnings.
       - name: Clippy
-        continue-on-error: true
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test

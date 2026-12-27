@@ -1405,43 +1405,41 @@ impl IronKeyApp {
                                 return Some(Message::ModalCancel)
                             }
                             // Character shortcuts with modifiers
-                            keyboard::Key::Character(c) => {
-                                if modifiers.control() {
-                                    if c == "1" {
-                                        return Some(Message::FocusPane(PaneKind::Drives));
-                                    }
-                                    if c == "2" {
-                                        return Some(Message::FocusPane(PaneKind::Browser));
-                                    }
-                                    if c == "3" {
-                                        return Some(Message::FocusPane(PaneKind::Terminal));
-                                    }
-                                    if c == "4" {
-                                        return Some(Message::FocusPane(PaneKind::Recovery));
-                                    }
-                                    if c == "q" || c == "Q" {
-                                        return Some(Message::ShutdownRequested);
-                                    }
-                                    // Ctrl+R: reboot (lowercase only — shift+r produces 'R' but with
-                                    // shift modifier; we intentionally treat both uniformly)
-                                    if c == "r" || c == "R" {
-                                        return Some(Message::RebootRequested);
-                                    }
-                                    if c == "f" || c == "F" {
-                                        return Some(Message::SearchToggle);
-                                    }
-                                    if c == "d" || c == "D" {
-                                        return Some(Message::UnmountSelected);
-                                    }
-                                    if c == "c" || c == "C" {
-                                        return Some(Message::FileCopySelected);
-                                    }
-                                    if c == "x" || c == "X" {
-                                        return Some(Message::FileCutSelected);
-                                    }
-                                    if c == "v" || c == "V" {
-                                        return Some(Message::FilePasteSelected);
-                                    }
+                            keyboard::Key::Character(c) if modifiers.control() => {
+                                if c == "1" {
+                                    return Some(Message::FocusPane(PaneKind::Drives));
+                                }
+                                if c == "2" {
+                                    return Some(Message::FocusPane(PaneKind::Browser));
+                                }
+                                if c == "3" {
+                                    return Some(Message::FocusPane(PaneKind::Terminal));
+                                }
+                                if c == "4" {
+                                    return Some(Message::FocusPane(PaneKind::Recovery));
+                                }
+                                if c == "q" || c == "Q" {
+                                    return Some(Message::ShutdownRequested);
+                                }
+                                // Ctrl+R: reboot (lowercase only — shift+r produces 'R' but with
+                                // shift modifier; we intentionally treat both uniformly)
+                                if c == "r" || c == "R" {
+                                    return Some(Message::RebootRequested);
+                                }
+                                if c == "f" || c == "F" {
+                                    return Some(Message::SearchToggle);
+                                }
+                                if c == "d" || c == "D" {
+                                    return Some(Message::UnmountSelected);
+                                }
+                                if c == "c" || c == "C" {
+                                    return Some(Message::FileCopySelected);
+                                }
+                                if c == "x" || c == "X" {
+                                    return Some(Message::FileCutSelected);
+                                }
+                                if c == "v" || c == "V" {
+                                    return Some(Message::FilePasteSelected);
                                 }
                             }
                             _ => {}
@@ -1609,9 +1607,7 @@ impl IronKeyApp {
             .selected_partition
             .as_ref()
             .and_then(|d| self.find_partition(d))
-            .map_or(false, |p| {
-                matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_))
-            });
+            .is_some_and(|p| matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_)));
 
         fn btn<'a>(label: &'static str, msg: Message, enabled: bool) -> Element<'a, Message> {
             let b = button(text(label).size(12));
