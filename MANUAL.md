@@ -565,7 +565,10 @@ Limitations (honest):
 
 Fill in **Username** and, optionally, a **New password** (leave the password blank to
 *clear/blank* the password). Set the *Mounted volume* path above (mounting fills it
-in). A read-only mount is remounted read-write just for the write. Recover any
+in). A read-only mount is remounted read-write just for the write (NTFS:
+unmounted and remounted with ntfs-3g). If Windows was **hibernated or shut down
+with Fast Startup**, ntfs-3g refuses to write: boot Windows, turn off Fast Startup
+or hold Shift while choosing Shut down, then try again. Recover any
 deleted files from this volume **first**.
 
 **Windows (local accounts):**

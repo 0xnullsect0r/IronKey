@@ -5,6 +5,18 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.9] - 2026-12-27
+
+### Fixed
+
+- Windows password reset failed on NTFS volumes, which is where real Windows
+  installs live. NTFS is mounted by ntfs-3g (FUSE, `fuseblk`), which ignores
+  `mount -o remount,rw`, so the hive backup failed with "Backing up … SYSTEM".
+  FUSE mounts are now unmounted and remounted read-write with ntfs-3g for the
+  write, then back to read-only. The mount is also checked to really be writable
+  before anything is written. If Windows is hibernated or used Fast Startup, the
+  error now says so.
+
 ## [1.1.8] - 2026-12-27
 
 ### Fixed
@@ -260,6 +272,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.9]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.9
 [1.1.8]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.8
 [1.1.7]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.7
 [1.1.6]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.6

@@ -2049,33 +2049,75 @@ fn with_writable_mount<T>(
     mount: &std::path::Path,
     f: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-    let target = mount.to_string_lossy();
-    let read_only = mounts.lines().any(|l| {
-        let mut it = l.split_whitespace();
-        let (_, mp, _, opts) = (it.next(), it.next(), it.next(), it.next());
-        mp == Some(target.as_ref()) && opts.is_some_and(|o| o.split(',').any(|x| x == "ro"))
-    });
-    let remount = |mode: &str| -> anyhow::Result<()> {
-        let st = std::process::Command::new("mount")
-            .args(["-o", &format!("remount,{mode}")])
-            .arg(mount)
-            .status()?;
+    let target = mount.to_string_lossy().into_owned();
+    let Some(entry) = mount_entry(&target) else {
+        return f(); // not a mount point we know about; let `f` report errors
+    };
+    if !entry.read_only {
+        return f();
+    }
+    // FUSE filesystems (ntfs-3g mounts NTFS as "fuseblk") ignore
+    // `mount -o remount,rw`: unmount and mount again read-write instead.
+    let fuse = entry.fstype.starts_with("fuse");
+    let run = |cmd: &str, args: &[&str]| -> anyhow::Result<()> {
+        let out = std::process::Command::new(cmd).args(args).output()?;
         anyhow::ensure!(
-            st.success(),
-            "could not remount {} {}",
-            mount.display(),
-            mode
+            out.status.success(),
+            "{} {}: {}",
+            cmd,
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
         );
         Ok(())
     };
-    if read_only {
-        remount("rw")?;
-    }
-    let result = f();
-    if read_only {
-        let _ = std::process::Command::new("sync").status();
-        let _ = remount("ro");
+    let set_mode = |mode: &str| -> anyhow::Result<()> {
+        if fuse {
+            run("umount", &[&target])?;
+            run("ntfs-3g", &["-o", mode, &entry.device, &target])
+        } else {
+            run("mount", &["-o", &format!("remount,{mode}"), &target])
+        }
+    };
+    set_mode("rw").map_err(|e| {
+        anyhow::anyhow!(
+            "could not make {} writable ({e}). If Windows was hibernated or \
+             shut down with Fast Startup, boot Windows and shut it down fully first.",
+            target
+        )
+    })?;
+    let rw_now = mount_entry(&target).is_some_and(|e| !e.read_only);
+    let result = if rw_now {
+        f()
+    } else {
+        Err(anyhow::anyhow!(
+            "{} is still read-only after remount",
+            target
+        ))
+    };
+    let _ = std::process::Command::new("sync").status();
+    if let Err(e) = set_mode("ro") {
+        log::warn!("Could not return {} to read-only: {}", target, e);
     }
     result
+}
+
+/// One /proc/mounts entry.
+struct MountEntry {
+    device: String,
+    fstype: String,
+    read_only: bool,
+}
+
+/// The /proc/mounts entry for mount point `target`, if any.
+fn mount_entry(target: &str) -> Option<MountEntry> {
+    let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
+    mounts.lines().rev().find_map(|l| {
+        let mut it = l.split_whitespace();
+        let (dev, mp, fstype, opts) = (it.next()?, it.next()?, it.next()?, it.next()?);
+        (mp == target).then(|| MountEntry {
+            device: dev.to_string(),
+            fstype: fstype.to_string(),
+            read_only: opts.split(',').any(|o| o == "ro"),
+        })
+    })
 }
