@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-26 (v1.1.2).
+Last updated 2026-12-26 (v1.1.4).
 
 ## State
 
@@ -10,14 +10,14 @@ by `.github/workflows/release.yml` when a `v*` tag is pushed. That workflow
 builds the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the
 ISO plus a `.sha256`.
 
-- Latest release: **v1.1.2** (https://github.com/0xnullsect0r/IronKey/releases/latest).
+- Latest release: **v1.1.4** (https://github.com/0xnullsect0r/IronKey/releases/latest).
 - Website: https://www.aricummings.com/ironkey (in the aricummings.com repo, not
   here). Its "Download the ISO" button points at `/releases`, which lists the
   newest release first. `/releases/latest` would be more exact.
 - The old GitHub Pages site is gone (`0xnullsect0r.github.io/IronKey` returns 404) and
   `docs/` + `pages.yml` were removed from the repo.
 - USB stick (P515): the v1.1.0 ISO is in `/Tools` on the Ventoy stick and
-  boot-tested to the GUI on 2026-12-25. v1.1.2 still has to be copied over the
+  boot-tested to the GUI on 2026-12-25. v1.1.4 still has to be copied over the
   next time the stick is plugged in.
 
 ## Features
@@ -52,35 +52,42 @@ ISO plus a `.sha256`.
   whole-device volume fix applies. I could not see it on screen because the GUI blocker below
   stops the drive row from being expanded.
 
-## BLOCKER: GUI freezes after its first frame (found 2026-12-26)
+## GUI freeze: FIXED in v1.1.3
 
-Every QEMU screenshot of v1.1.0 and v1.1.1 shows the header clock stuck at the
-second the app started. Clicks (usb-tablet via QMP) and keys do nothing in the
-app, but cage does get keyboard input (Ctrl+Alt+F9 switches VT) and has 5
-`/dev/input` fds open via seatd. The app process is alive and sleeping. The cage journal
-repeats:
+Cause: the 2-second tick called `PtySession::read_output` on the UI thread,
+and the PTY read blocks until the shell prints. After the first prompt the UI
+thread sat in `read()`, so the clock was frozen and clicks were ignored. Found by running the
+binary in an isolated KWin session, where the same freeze happened. A background `pty-reader`
+thread now feeds a channel that is drained without blocking
+(`ironkey-terminal/src/pty.rs`). `WLR_NO_HARDWARE_CURSORS=1` (v1.1.2) is
+still needed so cage on pixman can commit frames.
 
-    [types/output/cursor.c:269] Failed to pick cursor format
-    [types/output/output.c:656] Basic output test failed for Virtual-1
-    [../render.c:193] Could not commit output
+v1.1.3 click-through in QEMU (UEFI, virtio-gpu, usb-tablet, ext4 test disk
+with no partition table and a deleted file):
+- The clock updates. Clicking `/dev/vda` expands it and shows the whole-device volume
+  `/dev/vda [TESTDISK]`. Select it, click MOUNT, and the status bar shows "MOUNTED at
+  /mnt/ironkey/vda" (read-only).
+- In the GUI terminal, `tsk_recover /dev/vda /tmp/rec` printed "Files Recovered: 1" and the
+  deleted file's content came back intact.
+- EXTRACT ALL reported "Extracted 3 files (109002 bytes)", the correct total. But
+  the destination field was empty (the path shown was only a placeholder),
+  so the files went into the app's working directory. Fixed in v1.1.4.
+- RESET LINUX PW for `alice`: the CONFIRM modal works, then it failed with "Backing
+  up …/etc/shadow" because the mount is read-only. Fixed in v1.1.4 (remount rw only
+  for the write).
 
-v1.1.2 ships `WLR_NO_HARDWARE_CURSORS=1`. With it the cursor errors are
-gone and **cage is fine**: the software cursor follows QMP clicks to the right
-spot. But the **app still doesn't update**: two screendumps 6 s apart are
-byte-identical, the clock is frozen, and clicking `/dev/vda` doesn't expand it.
-So what's left is in the iced app (tiny-skia backend under Wayland):
-either it isn't redrawing (no frame callbacks / redraw requests) or it isn't
-receiving events. Next steps:
-1. Run the app with `RUST_LOG=debug,wgpu=warn,iced_winit=trace` (debug shell,
-   see below) and look for event/redraw activity. Try `WINIT_UNIX_BACKEND=x11`
-   (through Xwayland) to see if the problem is specific to native Wayland.
-2. Test on real hardware: the 2026-12-25 Ventoy test only confirmed the GUI
-   *appeared*, not that it responds.
-3. Consider a newer cage/wlroots (bookworm-backports or trixie) or an iced/
-   winit upgrade.
-Until this is fixed, the tty1 root shell (all CLI tools, verified above) is the
-dependable path, but it only appears when the GUI fails to start, not when it
-freezes.
+v1.1.4 click-through in QEMU (fresh test disk), all done through the GUI:
+- Mounting filled in the Recovery source (`/mnt/ironkey/vda`). The destination
+  defaults to `/mnt/ironkey/recovered`.
+- EXTRACT ALL: "Extracted 3 files (109002 bytes)" in `/mnt/ironkey/recovered`
+  with `MANIFEST.md5` and `MANIFEST.sha256`.
+- RESET LINUX PW `alice` + CONFIRM: "Reset Linux password for alice (backup:
+  …/etc/shadow.ironkey-backup-…)". In the shadow file, alice's line is now `alice::…`.
+- Note: once the password reset had remounted the volume read-write, `tsk_recover` still
+  found `deleted-note.txt`, but its blocks had been reused by the
+  shadow rewrite. Expected behaviour: **recover deleted files before running any
+  write operation** (password reset, format, etc.). The MANUAL could say this
+  more prominently.
 
 Debug recipe used: at GRUB press Esc then `e`, append `systemd.debug-shell=1`,
 Ctrl-x. After boot, Ctrl+Alt+F9 gives a root shell (QEMU `sendkey`), and
