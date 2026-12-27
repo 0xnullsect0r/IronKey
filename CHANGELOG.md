@@ -5,6 +5,19 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-12-26
+
+### Fixed
+
+- Password reset failed with "Backing up …/etc/shadow" because volumes are
+  mounted read-only. The reset now remounts the volume read-write for
+  the write only, then back to read-only.
+- "Extract all" with an empty destination copied into the app's working
+  directory. The destination now defaults to `/mnt/ironkey/recovered`, and
+  extraction and carving refuse to run with an empty source or destination.
+- Mounting a volume now fills in the Recovery panel's source path. Mount
+  failures are reported, and errors show in red instead of green.
+
 ## [1.1.3] - 2026-12-26
 
 ### Fixed
@@ -191,6 +204,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.4]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.4
 [1.1.3]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.3
 [1.1.2]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.2
 [1.1.1]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.1

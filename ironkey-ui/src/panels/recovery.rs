@@ -20,6 +20,10 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
                 .size(12)
                 .color(if app.recovery_busy() {
                     theme::ACCENT_WARNING
+                } else if app.recovery_status().starts_with("Error")
+                    || app.recovery_status().contains("failed")
+                {
+                    theme::ACCENT_DANGER
                 } else {
                     theme::ACCENT_SUCCESS
                 })

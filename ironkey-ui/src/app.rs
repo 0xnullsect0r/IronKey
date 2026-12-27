@@ -322,7 +322,7 @@ impl IronKeyApp {
             disk_busy: false,
             disk_status: String::new(),
             recovery_mount: String::new(),
-            recovery_dest: String::new(),
+            recovery_dest: "/mnt/ironkey/recovered".to_string(),
             recovery_username: String::new(),
             recovery_password: String::new(),
             recovery_os_list: Vec::new(),
@@ -438,11 +438,15 @@ impl IronKeyApp {
                         }
                     }
                     let device_path = std::path::PathBuf::from(format!("/dev/{}", dev));
-                    let _ = ironkey_mount::mount(
+                    match ironkey_mount::mount(
                         &device_path,
                         ironkey_mount::FsType::Auto,
                         ironkey_mount::MountOptions::default(),
-                    );
+                    ) {
+                        // Point the Recovery panel at what was just mounted.
+                        Ok(h) => self.recovery_mount = h.mount_point.display().to_string(),
+                        Err(e) => self.recovery_status = format!("Mount failed: {}", e),
+                    }
                 }
                 Task::none()
             }
@@ -1157,6 +1161,10 @@ impl IronKeyApp {
             Message::RecoveryCarve(tool) => {
                 if let Some(dev) = self.selected_partition.clone() {
                     let source = std::path::PathBuf::from(format!("/dev/{}", dev));
+                    if self.recovery_dest.trim().is_empty() {
+                        self.recovery_status = "Enter a destination directory first".to_string();
+                        return Task::none();
+                    }
                     let dest = std::path::PathBuf::from(self.recovery_dest.clone());
                     self.recovery_busy = true;
                     self.recovery_status = format!("Running {}…", tool.display_name());
@@ -1181,6 +1189,11 @@ impl IronKeyApp {
             }
 
             Message::RecoveryExtract => {
+                if self.recovery_mount.trim().is_empty() || self.recovery_dest.trim().is_empty() {
+                    self.recovery_status =
+                        "Enter the mounted volume and a destination directory first".to_string();
+                    return Task::none();
+                }
                 let source = std::path::PathBuf::from(self.recovery_mount.clone());
                 let dest = std::path::PathBuf::from(self.recovery_dest.clone());
                 self.recovery_busy = true;
@@ -1598,7 +1611,9 @@ impl IronKeyApp {
                 self.recovery_status = format!("Clearing Windows password for {}…", username);
                 Task::perform(
                     async move {
-                        match ironkey_recovery::clear_windows_password_with_backup(&mount, &username) {
+                        match with_writable_mount(&mount, || {
+                            ironkey_recovery::clear_windows_password_with_backup(&mount, &username)
+                        }) {
                             Ok(o) => format!(
                                 "Cleared Windows password for {}{}",
                                 username,
@@ -1614,11 +1629,13 @@ impl IronKeyApp {
                 self.recovery_status = format!("Resetting Linux password for {}…", username);
                 Task::perform(
                     async move {
-                        match ironkey_recovery::reset_linux_password_with_backup(
-                            &mount,
-                            &username,
-                            new_password.as_deref(),
-                        ) {
+                        match with_writable_mount(&mount, || {
+                            ironkey_recovery::reset_linux_password_with_backup(
+                                &mount,
+                                &username,
+                                new_password.as_deref(),
+                            )
+                        }) {
                             Ok(o) => format!(
                                 "Reset Linux password for {}{}",
                                 username,
@@ -1769,4 +1786,39 @@ pub(crate) fn drive_name_from_partition(dev: &str) -> String {
     }
     // SATA/IDE: strip trailing digits
     dev.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+}
+
+/// Run `f` with the filesystem at `mount` writable.
+///
+/// Volumes are mounted read-only by default (forensic safety), but a password
+/// reset has to write the SAM hive or /etc/shadow. If the mount is read-only,
+/// remount it read-write for the duration of `f`, then back to read-only.
+fn with_writable_mount<T>(
+    mount: &std::path::Path,
+    f: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let target = mount.to_string_lossy();
+    let read_only = mounts.lines().any(|l| {
+        let mut it = l.split_whitespace();
+        let (_, mp, _, opts) = (it.next(), it.next(), it.next(), it.next());
+        mp == Some(target.as_ref()) && opts.is_some_and(|o| o.split(',').any(|x| x == "ro"))
+    });
+    let remount = |mode: &str| -> anyhow::Result<()> {
+        let st = std::process::Command::new("mount")
+            .args(["-o", &format!("remount,{mode}")])
+            .arg(mount)
+            .status()?;
+        anyhow::ensure!(st.success(), "could not remount {} {}", mount.display(), mode);
+        Ok(())
+    };
+    if read_only {
+        remount("rw")?;
+    }
+    let result = f();
+    if read_only {
+        let _ = std::process::Command::new("sync").status();
+        let _ = remount("ro");
+    }
+    result
 }
