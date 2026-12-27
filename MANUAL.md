@@ -148,16 +148,18 @@ these entries:
 - **IronKey (safe video — nomodeset)** — disables kernel mode-setting for machines
   whose GPU driver blanks the screen or fails to initialize.
 - **Boot an installed operating system (host disk) →** — a submenu that turns IronKey
-  into a rescue boot menu for a machine with a broken bootloader. It can **chainload**:
-  - Windows Boot Manager (UEFI) — searches for `/EFI/Microsoft/Boot/bootmgfw.efi`.
-  - Linux / GRUB (UEFI) — tries Debian, Ubuntu, Fedora, Arch EFI stubs, then the
-    generic `/EFI/BOOT/BOOTX64.EFI` fallback.
-  - First / second hard disk (BIOS / legacy chainload).
-  - UEFI Firmware Settings (drops into firmware setup on UEFI systems).
-
-  This static GRUB menu uses fixed search paths. For fully auto-detected OS booting,
-  boot IronKey normally and use the **Recovery** panel's "Detect installed OS" + "Boot"
-  (see [§10](#10-recovery-panel)).
+  into a rescue boot menu for a machine with a broken bootloader. When opened, it
+  scans every attached disk (skipping the IronKey stick itself) and lists one entry
+  per bootloader it finds, which it then **chainloads**:
+  - **UEFI:** every EFI System Partition is searched for `EFI/*/*.efi`. It lists the
+    Windows Boot Manager (`bootmgfw.efi`), each distro's GRUB (`grubx64.efi`),
+    systemd-boot, rEFInd, shim (marked "Secure Boot shim"; prefer the GRUB entry,
+    since IronKey itself runs with Secure Boot off), and each disk's fallback
+    `BOOT/BOOTX64.EFI`. Entries show the partition, e.g. `debian (grubx64.efi) on
+    hd0,gpt15`. Also: **UEFI Firmware Settings**.
+  - **BIOS / legacy:** one entry per hard disk that chainloads its boot sector, which
+    starts whatever that disk boots (Windows bootmgr, GRUB, …).
+  - If nothing is found you get a "No installed operating system found" entry.
 
 ### What you see on boot
 
@@ -519,8 +521,8 @@ an operation is running.
 Two input fields drive several operations:
 
 - **Mounted volume (source / OS root)** — the mount point of the target volume, e.g.
-  `/mnt/ironkey/sdb1`. Used as the Windows/Linux root for password reset, the source for
-  extract-all, and the search root for a kernel when booting an installed OS.
+  `/mnt/ironkey/sdb1`. Used as the Windows/Linux root for password reset and the source
+  for extract-all. (Booting an installed OS mounts that OS's own partition itself.)
 - **Destination directory** — where recovered/carved/extracted files are written, e.g.
   `/mnt/ironkey/recovered`. **This should be a different, writable volume** (never the
   source you are recovering from).
@@ -538,8 +540,9 @@ shutdown); point it at a different, writable drive for anything you want to keep
 1. Press **DETECT INSTALLED OS**. This runs `os-prober` (requires root; it mounts
    candidate partitions read-only) and lists each detected OS as
    `<device> [Linux|Windows|macOS|Unknown] <name>`.
-2. For a **Linux** install, press **BOOT**. IronKey locates a kernel + initrd (under the
-   mounted volume's `/boot`, picking the newest `vmlinuz*` and a matching
+2. For a **Linux** install, press **BOOT**. IronKey mounts that OS's partition (read-only,
+   unless it is already mounted) and locates a kernel + initrd under its `/boot`
+   (picking the newest `vmlinuz*` and a matching
    `initrd*`/`initramfs*`), then uses **`kexec`** (`kexec -l` then `kexec -e`) to jump
    directly into that kernel. The kernel command line comes from the installed
    system's own boot configuration, in this order: `/etc/kernel/cmdline`, the

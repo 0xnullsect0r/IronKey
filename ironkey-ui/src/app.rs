@@ -1214,11 +1214,10 @@ impl IronKeyApp {
 
             Message::RecoveryBootOs(idx) => {
                 if let Some(os) = self.recovery_os_list.get(idx).cloned() {
-                    let mount = self.recovery_mount.clone();
                     self.recovery_busy = true;
                     self.recovery_status = format!("Attempting kexec boot of {}…", os.name);
                     return Task::perform(
-                        async move { boot_os_blocking(os, mount) },
+                        async move { boot_os_blocking(os) },
                         Message::RecoveryOpFinished,
                     );
                 }
@@ -1961,10 +1960,22 @@ impl IronKeyApp {
 
 /// Attempt to boot a detected OS via kexec (Linux only).
 ///
-/// If the OS has no kernel/initrd yet, try to locate them under the
-/// user-supplied mount path. Returns a human-readable status string.
-fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs, mount: String) -> String {
-    if os.kernel.is_none() && !mount.is_empty() {
+/// The OS's own partition is used to find the kernel, initrd and boot config:
+/// its existing mount point if it is mounted, otherwise it is mounted
+/// read-only first. Returns a human-readable status string.
+fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs) -> String {
+    let mount = match mount_point_of(&os.device) {
+        Some(mp) => mp,
+        None => match ironkey_mount::mount(
+            std::path::Path::new(&os.device),
+            ironkey_mount::FsType::Auto,
+            ironkey_mount::MountOptions::default(),
+        ) {
+            Ok(h) => h.mount_point.display().to_string(),
+            Err(e) => return format!("Boot error: could not mount {}: {}", os.device, e),
+        },
+    };
+    if os.kernel.is_none() {
         let root = std::path::PathBuf::from(&mount);
         if let Some((kernel, initrd)) = ironkey_recovery::bootos::find_kernel_initrd(&root) {
             os.kernel = Some(kernel);
@@ -1974,16 +1985,24 @@ fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs, mount: String) -> Stri
     let root = uuid_of(&os.device)
         .map(|u| format!("UUID={u}"))
         .unwrap_or_else(|| os.device.clone());
-    let cmdline = if mount.is_empty() {
-        ironkey_recovery::bootos::finalize_cmdline(Vec::new(), &root)
-    } else {
-        ironkey_recovery::bootos::derive_kernel_cmdline(std::path::Path::new(&mount), &root)
-    };
+    let cmdline =
+        ironkey_recovery::bootos::derive_kernel_cmdline(std::path::Path::new(&mount), &root);
     log::info!("kexec command line: {cmdline}");
     match ironkey_recovery::bootos::kexec_boot(&os, &cmdline) {
         Ok(_) => format!("kexec boot of {} initiated", os.name),
         Err(e) => format!("Boot error: {}", e),
     }
+}
+
+/// Current mount point of `device`, from /proc/mounts.
+fn mount_point_of(device: &str) -> Option<String> {
+    let target = std::fs::canonicalize(device).ok()?;
+    let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
+    mounts.lines().find_map(|l| {
+        let mut it = l.split_whitespace();
+        let (dev, mp) = (it.next()?, it.next()?);
+        (std::fs::canonicalize(dev).ok()? == target).then(|| mp.replace("\\040", " "))
+    })
 }
 
 /// Filesystem UUID of `device` (e.g. `/dev/sda2`), from `/dev/disk/by-uuid`.

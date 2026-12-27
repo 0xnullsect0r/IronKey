@@ -5,6 +5,23 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.6] - 2026-12-27
+
+### Fixed
+
+- **GRUB "Boot an installed operating system" menu.** The old menu used fixed
+  paths and could find IronKey's own `BOOTX64.EFI` (or, on BIOS, the IronKey
+  stick as "first hard disk") and just boot IronKey again. It now scans every
+  attached disk when opened, skips the IronKey medium, and lists every bootloader
+  it finds (Windows Boot Manager, any distro's GRUB, systemd-boot, rEFInd, shim,
+  disk fallback loaders; one boot-sector entry per disk on BIOS). Chainloading sets
+  `$root` first; without that, Debian's `grubx64.efi` loaded IronKey's own config.
+  Tested in QEMU: UEFI and BIOS both chainload an installed Debian 12 to its login
+  prompt.
+- Recovery → BOOT (kexec) now mounts the selected OS's own partition (read-only)
+  to find its kernel and boot config, instead of using whatever volume was in the
+  *Mounted volume* field.
+
 ## [1.1.5] - 2026-12-26
 
 ### Added
@@ -221,6 +238,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.6]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.6
 [1.1.5]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.5
 [1.1.4]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.4
 [1.1.3]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.3
