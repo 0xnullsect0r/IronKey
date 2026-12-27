@@ -14,7 +14,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install system dependencies
         run: |
@@ -31,7 +31,7 @@ jobs:
       # glibc (2.36) as the live image. Building on the ubuntu-latest host
       # would pull in newer glibc symbols the ISO cannot satisfy.
       - name: Cache Cargo (bookworm)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .cargo-bookworm

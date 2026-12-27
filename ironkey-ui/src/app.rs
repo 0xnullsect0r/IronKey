@@ -232,7 +232,8 @@ pub struct IronKeyApp {
     pty_session: Option<ironkey_terminal::PtySession>,
 
     // System stats
-    sys: System,
+    /// `None` if sysinfo cannot read the system (the header then shows zeros).
+    sys: Option<System>,
     cpu_usage: f32,
     ram_used: u64,
     ram_total: u64,
@@ -279,11 +280,16 @@ impl IronKeyApp {
             }
         }
 
-        let mut sys = System::new_all();
-        sys.refresh_all();
-        let cpu_usage = sys.global_cpu_usage();
-        let ram_used = sys.used_memory();
-        let ram_total = sys.total_memory();
+        let mut sys = System::new_all()
+            .map_err(|e| log::warn!("System info unavailable: {e}"))
+            .ok();
+        let (cpu_usage, ram_used, ram_total) = match sys.as_mut() {
+            Some(s) => {
+                s.refresh_all();
+                (s.global_cpu_usage(), s.used_memory(), s.total_memory())
+            }
+            None => (0.0, 0, 0),
+        };
 
         // Try to spawn PTY session (zsh/bash on Linux)
         let pty_session = ironkey_terminal::PtySession::spawn(
@@ -377,11 +383,13 @@ impl IronKeyApp {
             }
 
             Message::Tick => {
-                self.sys.refresh_cpu_usage();
-                self.sys.refresh_memory();
-                self.cpu_usage = self.sys.global_cpu_usage();
-                self.ram_used = self.sys.used_memory();
-                self.ram_total = self.sys.total_memory();
+                if let Some(sys) = self.sys.as_mut() {
+                    sys.refresh_cpu_usage();
+                    sys.refresh_memory();
+                    self.cpu_usage = sys.global_cpu_usage();
+                    self.ram_used = sys.used_memory();
+                    self.ram_total = sys.total_memory();
+                }
 
                 // Update disk I/O rate
                 let current = DiskStats::read();
