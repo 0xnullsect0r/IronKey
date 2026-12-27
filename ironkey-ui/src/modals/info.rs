@@ -1,10 +1,10 @@
 //! Partition info + SMART data modal.
 
-use iced::{Element, Length};
-use iced::widget::{button, column, container, row, scrollable, text, Space};
-use ironkey_drives::{PartitionInfo, SmartData, format_size};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, scrollable, text, Space};
+use iced::{Element, Length};
+use ironkey_drives::{format_size, PartitionInfo, SmartData};
 
 pub fn view<'a>(part: &PartitionInfo, smart: &Option<SmartData>) -> Element<'a, Message> {
     let title_str = format!("INFO: /dev/{}", part.device);
@@ -45,12 +45,22 @@ pub fn view<'a>(part: &PartitionInfo, smart: &Option<SmartData>) -> Element<'a, 
     let partition_section: Element<Message> = column(detail_rows).spacing(4).into();
 
     let smart_section: Element<Message> = if let Some(s) = smart {
-        let health_color = if s.overall_health { theme::ACCENT_SUCCESS } else { theme::ACCENT_DANGER };
+        let health_color = if s.overall_health {
+            theme::ACCENT_SUCCESS
+        } else {
+            theme::ACCENT_DANGER
+        };
 
         let mut smart_rows: Vec<Element<Message>> = vec![
-            text("SMART DATA").size(12).color(theme::TEXT_SECONDARY).into(),
+            text("SMART DATA")
+                .size(12)
+                .color(theme::TEXT_SECONDARY)
+                .into(),
             row![
-                text("Health:").size(12).color(theme::TEXT_SECONDARY).width(160),
+                text("Health:")
+                    .size(12)
+                    .color(theme::TEXT_SECONDARY)
+                    .width(160),
                 text(s.health_label()).size(12).color(health_color),
             ]
             .spacing(8)
@@ -60,9 +70,15 @@ pub fn view<'a>(part: &PartitionInfo, smart: &Option<SmartData>) -> Element<'a, 
             smart_rows.push(info_row("Temperature", format!("{}°C", temp)));
         }
         smart_rows.push(info_row("Power-on hours", s.power_on_hours.to_string()));
-        smart_rows.push(info_row("Reallocated sectors", s.reallocated_sectors.to_string()));
+        smart_rows.push(info_row(
+            "Reallocated sectors",
+            s.reallocated_sectors.to_string(),
+        ));
         smart_rows.push(info_row("Pending sectors", s.pending_sectors.to_string()));
-        smart_rows.push(info_row("Uncorrectable sectors", s.uncorrectable_sectors.to_string()));
+        smart_rows.push(info_row(
+            "Uncorrectable sectors",
+            s.uncorrectable_sectors.to_string(),
+        ));
 
         column(smart_rows).spacing(4).into()
     } else {
@@ -79,7 +95,9 @@ pub fn view<'a>(part: &PartitionInfo, smart: &Option<SmartData>) -> Element<'a, 
     let inner = column![
         text(title_str).size(18).color(theme::ACCENT_PRIMARY),
         Space::new().height(12),
-        text("PARTITION DETAILS").size(11).color(theme::TEXT_SECONDARY),
+        text("PARTITION DETAILS")
+            .size(11)
+            .color(theme::TEXT_SECONDARY),
         Space::new().height(4),
         partition_section,
         Space::new().height(16),
@@ -106,7 +124,10 @@ pub fn view<'a>(part: &PartitionInfo, smart: &Option<SmartData>) -> Element<'a, 
 
 fn info_row(label: impl Into<String>, value: impl Into<String>) -> Element<'static, Message> {
     row![
-        text(label.into()).size(12).color(theme::TEXT_SECONDARY).width(160),
+        text(label.into())
+            .size(12)
+            .color(theme::TEXT_SECONDARY)
+            .width(160),
         text(value.into()).size(12).color(theme::TEXT_PRIMARY),
     ]
     .spacing(8)

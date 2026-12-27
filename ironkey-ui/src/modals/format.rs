@@ -1,9 +1,9 @@
 //! Format partition modal dialog.
 
-use iced::{Element, Length};
-use iced::widget::{button, column, container, row, text, text_input, Space};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, text, text_input, Space};
+use iced::{Element, Length};
 
 pub fn view<'a>(device: &'a str, confirm_text: &'a str) -> Element<'a, Message> {
     let title = text(format!("FORMAT /dev/{}", device))

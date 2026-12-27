@@ -171,7 +171,10 @@ mod tests {
             ..Default::default()
         };
         let rendered = format!("{:?}", opts);
-        assert!(!rendered.contains("hunter2"), "passphrase leaked: {rendered}");
+        assert!(
+            !rendered.contains("hunter2"),
+            "passphrase leaked: {rendered}"
+        );
         assert!(rendered.contains("<redacted>"));
     }
 

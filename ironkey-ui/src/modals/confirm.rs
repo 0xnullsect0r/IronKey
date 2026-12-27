@@ -1,9 +1,9 @@
 //! Generic confirmation modal (yes/no dialog).
 
-use iced::Element;
-use iced::widget::{button, column, container, row, text, Space};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, text, Space};
+use iced::Element;
 
 pub fn view<'a>(title: &'a str, message: &'a str) -> Element<'a, Message> {
     let title_widget = text(title).size(18).color(theme::ACCENT_WARNING);

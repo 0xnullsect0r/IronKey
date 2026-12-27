@@ -7,9 +7,9 @@
 //! coarse-grained "running / done" progress since they do not emit a stable
 //! percentage on stdout.
 
+use crate::evidence::{hash_file, Hashes};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use crate::evidence::{hash_file, Hashes};
 use std::path::{Path, PathBuf};
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -237,9 +237,7 @@ pub fn build_args(tool: CarveTool, source: &Path, dest: &Path) -> Vec<String> {
 pub fn parse_size_with_unit(s: &str) -> Option<u64> {
     let s = s.trim();
     // Split numeric prefix from unit suffix.
-    let split = s
-        .find(|c: char| c.is_ascii_alphabetic())
-        .unwrap_or(s.len());
+    let split = s.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len());
     let (num_part, unit_part) = s.split_at(split);
     let value: f64 = num_part.trim().replace(',', "").parse().ok()?;
     let unit = unit_part.trim();
@@ -575,10 +573,7 @@ mod tests {
         let args = build_args(CarveTool::Ddrescue, &PathBuf::from("/dev/sdb1"), &dir);
         assert_eq!(args[3], dir.join("sdb1.img").to_string_lossy());
         assert_eq!(args[4], dir.join("sdb1.img.map").to_string_lossy());
-        assert_eq!(
-            hashes_report_path(&img),
-            dir.join("sdb1.img.hashes.txt")
-        );
+        assert_eq!(hashes_report_path(&img), dir.join("sdb1.img.hashes.txt"));
     }
 
     #[test]
@@ -595,7 +590,10 @@ mod tests {
         assert!(txt.contains("source_md5:    bb"));
         assert!(txt.contains("verification:  MATCH"));
 
-        let other = Hashes { sha256: "cc".into(), ..h.clone() };
+        let other = Hashes {
+            sha256: "cc".into(),
+            ..h.clone()
+        };
         let txt = format_hashes_report(CarveTool::Ddrescue, src, img, "T", &h, Some(&other), None);
         assert!(txt.contains("MISMATCH"));
 

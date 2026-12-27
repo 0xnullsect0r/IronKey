@@ -22,7 +22,10 @@ pub fn view<'a>(
             "The original SAM and SYSTEM hives are backed up first, as \
              <hive>.ironkey-backup-<UTC timestamp> next to the originals.",
         ),
-        PwResetAction::ResetLinux { username, new_password } => (
+        PwResetAction::ResetLinux {
+            username,
+            new_password,
+        } => (
             format!("RESET LINUX PASSWORD: {}", username),
             match new_password {
                 Some(_) => format!(

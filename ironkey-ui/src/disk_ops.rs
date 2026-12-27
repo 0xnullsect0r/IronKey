@@ -299,7 +299,11 @@ fn clone_fallback(
             ironkey_drives::ops::clone_partition(source, d, |p| {
                 sink.report(p.fraction(), p.rate_bps, p.eta_secs)
             })?;
-            Ok(format!("Cloned {} -> {} (block copy)", source.display(), d.display()))
+            Ok(format!(
+                "Cloned {} -> {} (block copy)",
+                source.display(),
+                d.display()
+            ))
         }
         CloneTarget::Image(img) => {
             let status = Command::new("dd")
@@ -312,7 +316,11 @@ fn clone_fallback(
                 anyhow::bail!("dd exited with {}", status);
             }
             sink.report(1.0, 0, None);
-            Ok(format!("Imaged {} -> {} (dd)", source.display(), img.display()))
+            Ok(format!(
+                "Imaged {} -> {} (dd)",
+                source.display(),
+                img.display()
+            ))
         }
     }
 }
@@ -394,7 +402,10 @@ mod tests {
     #[test]
     fn mapfile_locations() {
         let img = CloneTarget::Image(PathBuf::from("/mnt/e/sda1.img"));
-        assert_eq!(ddrescue_mapfile("sda1", &img), PathBuf::from("/mnt/e/sda1.img.map"));
+        assert_eq!(
+            ddrescue_mapfile("sda1", &img),
+            PathBuf::from("/mnt/e/sda1.img.map")
+        );
         let dev = CloneTarget::Device(PathBuf::from("/dev/sdb1"));
         assert_eq!(
             ddrescue_mapfile("sda1", &dev),

@@ -139,7 +139,8 @@ mod tests {
     #[test]
     fn dislocker_args_passphrase_read_only() {
         let o = opts(true, Some("s3cret"), None);
-        let args = dislocker_args(Path::new("/dev/sdc1"), Path::new("/mnt/x_dislocker"), &o).unwrap();
+        let args =
+            dislocker_args(Path::new("/dev/sdc1"), Path::new("/mnt/x_dislocker"), &o).unwrap();
         // read-only flag present with no argument
         assert!(args.iter().any(|a| a == "-r"));
         // volume via -V

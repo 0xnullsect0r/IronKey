@@ -2,10 +2,10 @@
 //!
 //! For large directories (100k+ entries) only the visible rows are rendered.
 
-use iced::{Element, Length};
-use iced::widget::{column, mouse_area, row, text};
-use ironkey_browser::listing::FileEntry;
 use crate::theme;
+use iced::widget::{column, mouse_area, row, text};
+use iced::{Element, Length};
+use ironkey_browser::listing::FileEntry;
 
 /// Render a slice of file entries as a virtual list.
 ///
@@ -31,8 +31,14 @@ pub fn view<'a, Message: 'a + Clone>(
 
             mouse_area(
                 row![
-                    text(entry.name.as_str()).size(12).color(color).width(Length::Fill),
-                    text(entry.size_display()).size(11).color(theme::TEXT_SECONDARY).width(80),
+                    text(entry.name.as_str())
+                        .size(12)
+                        .color(color)
+                        .width(Length::Fill),
+                    text(entry.size_display())
+                        .size(11)
+                        .color(theme::TEXT_SECONDARY)
+                        .width(80),
                 ]
                 .spacing(4)
                 .padding([2, 4]),

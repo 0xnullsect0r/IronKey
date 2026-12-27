@@ -1,9 +1,9 @@
 //! Full-screen progress overlay for long-running operations.
 
-use iced::Element;
-use iced::widget::{button, column, container, row, text, Space};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, text, Space};
+use iced::Element;
 
 /// Render a progress overlay.
 pub fn view(
@@ -17,8 +17,8 @@ pub fn view(
     let pct = (progress * 100.0) as u32;
     let bar_width = (progress * 60.0) as usize;
     let bar_filled = "█".repeat(bar_width);
-    let bar_empty  = "░".repeat(60_usize.saturating_sub(bar_width));
-    let bar_label  = format!("[{}{}] {}%", bar_filled, bar_empty, pct);
+    let bar_empty = "░".repeat(60_usize.saturating_sub(bar_width));
+    let bar_label = format!("[{}{}] {}%", bar_filled, bar_empty, pct);
 
     let speed = format_speed(speed_bps);
     let eta = eta_secs
@@ -32,7 +32,10 @@ pub fn view(
     let inner = column![
         title,
         Space::new().height(12),
-        text(bar_label).size(14).font(iced::Font::MONOSPACE).color(theme::ACCENT_PRIMARY),
+        text(bar_label)
+            .size(14)
+            .font(iced::Font::MONOSPACE)
+            .color(theme::ACCENT_PRIMARY),
         Space::new().height(8),
         row![
             text(speed).size(13).color(theme::TEXT_SECONDARY),

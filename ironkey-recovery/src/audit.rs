@@ -127,9 +127,8 @@ impl AuditLog {
         std::fs::create_dir_all(dest_dir)
             .with_context(|| format!("Creating {}", dest_dir.display()))?;
         let dest = dest_dir.join(format!("ironkey-audit-{}.jsonl", utc_stamp()));
-        std::fs::copy(&self.path, &dest).with_context(|| {
-            format!("Copying {} -> {}", self.path.display(), dest.display())
-        })?;
+        std::fs::copy(&self.path, &dest)
+            .with_context(|| format!("Copying {} -> {}", self.path.display(), dest.display()))?;
         Ok(dest)
     }
 }

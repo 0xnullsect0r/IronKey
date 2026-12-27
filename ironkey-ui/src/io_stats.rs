@@ -24,7 +24,11 @@ impl DiskStats {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Self { sectors_read: 0, sectors_written: 0, timestamp: Instant::now() }
+            Self {
+                sectors_read: 0,
+                sectors_written: 0,
+                timestamp: Instant::now(),
+            }
         }
     }
 
@@ -55,14 +59,22 @@ impl DiskStats {
             }
         }
 
-        Self { sectors_read, sectors_written, timestamp: Instant::now() }
+        Self {
+            sectors_read,
+            sectors_written,
+            timestamp: Instant::now(),
+        }
     }
 
     /// Compute bytes/second rates since `prev` was taken.
     ///
     /// Returns `(read_bps, write_bps)`.
     pub fn rate_since(&self, prev: &DiskStats) -> (u64, u64) {
-        let elapsed = self.timestamp.duration_since(prev.timestamp).as_secs_f64().max(0.001);
+        let elapsed = self
+            .timestamp
+            .duration_since(prev.timestamp)
+            .as_secs_f64()
+            .max(0.001);
         let rd_sectors = self.sectors_read.saturating_sub(prev.sectors_read);
         let wr_sectors = self.sectors_written.saturating_sub(prev.sectors_written);
         let read_bps = (rd_sectors as f64 * 512.0 / elapsed) as u64;
@@ -101,12 +113,19 @@ fn is_physical_drive(name: &str) -> bool {
     if name.starts_with("mmcblk") {
         let suffix = name.trim_start_matches("mmcblk");
         // Partition looks like mmcblk0p1 — suffix ends with p<digits>
-        return !(suffix.contains('p') && suffix.split('p').last()
-            .map_or(false, |s| s.parse::<u32>().is_ok()));
+        return !(suffix.contains('p')
+            && suffix
+                .split('p')
+                .last()
+                .map_or(false, |s| s.parse::<u32>().is_ok()));
     }
 
     // SATA/IDE/USB (`sda`, `hda`, `vda`, …): drive name has no trailing digits
-    !name.chars().last().map(|c| c.is_ascii_digit()).unwrap_or(false)
+    !name
+        .chars()
+        .last()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false)
 }
 
 /// Format a bytes-per-second rate for display.

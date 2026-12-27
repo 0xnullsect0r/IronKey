@@ -185,8 +185,9 @@ fn qemu(iso: Option<String>, memory: &str) -> Result<()> {
     }
 
     let mut cmd = qemu_command(&iso_path, memory, kvm, ovmf);
-    run(&mut cmd, "qemu-system-x86_64")
-        .context("QEMU failed to start (install qemu-system-x86_64 and ensure a display is available)")
+    run(&mut cmd, "qemu-system-x86_64").context(
+        "QEMU failed to start (install qemu-system-x86_64 and ensure a display is available)",
+    )
 }
 
 /// Resolve which ISO to boot: an explicit path, else the newest candidate in `dir`.

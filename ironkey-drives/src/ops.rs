@@ -183,10 +183,7 @@ fn build_format_argv(fs_type: &FormatFsType, label: Option<&str>, device: &Path)
 
     if let Some(label) = label {
         match fs_type {
-            FormatFsType::Ext4
-            | FormatFsType::Btrfs
-            | FormatFsType::Xfs
-            | FormatFsType::Ntfs => {
+            FormatFsType::Ext4 | FormatFsType::Btrfs | FormatFsType::Xfs | FormatFsType::Ntfs => {
                 args.push("-L".into());
                 args.push(label.into());
             }
@@ -224,7 +221,11 @@ pub fn format_partition(device_path: &Path, opts: &FormatOpts) -> Result<()> {
 
     let binary = opts.fs_type.mkfs_binary();
     let mut cmd = Command::new(binary);
-    cmd.args(build_format_argv(&opts.fs_type, opts.label.as_deref(), device_path));
+    cmd.args(build_format_argv(
+        &opts.fs_type,
+        opts.label.as_deref(),
+        device_path,
+    ));
 
     log::info!("Running: {:?}", cmd);
     let status = cmd
@@ -434,8 +435,8 @@ where
             device_path.display()
         );
     }
-    let mut urandom = std::fs::File::open("/dev/urandom")
-        .context("Opening /dev/urandom for random wipe")?;
+    let mut urandom =
+        std::fs::File::open("/dev/urandom").context("Opening /dev/urandom for random wipe")?;
     let mut dst = std::fs::OpenOptions::new()
         .write(true)
         .open(device_path)
@@ -502,7 +503,11 @@ fn get_block_device_size(device_path: &Path) -> Option<u64> {
         let mut size: u64 = 0;
         let ret =
             unsafe { libc_ioctl_u64(fd, BLKGETSIZE64, &mut size as *mut u64 as *mut LibcCVoid) };
-        if ret == 0 { Some(size) } else { None }
+        if ret == 0 {
+            Some(size)
+        } else {
+            None
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -511,11 +516,7 @@ fn get_block_device_size(device_path: &Path) -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
-unsafe fn libc_ioctl_u64(
-    fd: std::os::unix::io::RawFd,
-    request: u64,
-    arg: *mut LibcCVoid,
-) -> i32 {
+unsafe fn libc_ioctl_u64(fd: std::os::unix::io::RawFd, request: u64, arg: *mut LibcCVoid) -> i32 {
     extern "C" {
         fn ioctl(fd: std::ffi::c_int, request: u64, ...) -> std::ffi::c_int;
     }
@@ -584,7 +585,9 @@ mod tests {
         assert!(!is_valid_device_path(Path::new("/dev")));
         // Path traversal
         assert!(!is_valid_device_path(Path::new("/dev/../etc/passwd")));
-        assert!(!is_valid_device_path(Path::new("/dev/disk/../../etc/shadow")));
+        assert!(!is_valid_device_path(Path::new(
+            "/dev/disk/../../etc/shadow"
+        )));
         // Leading dash on the node name (option-injection guard)
         assert!(!is_valid_device_path(Path::new("/dev/-rf")));
     }
@@ -593,11 +596,7 @@ mod tests {
 
     #[test]
     fn format_argv_ext4_with_label() {
-        let argv = build_format_argv(
-            &FormatFsType::Ext4,
-            Some("DATA"),
-            Path::new("/dev/sdb1"),
-        );
+        let argv = build_format_argv(&FormatFsType::Ext4, Some("DATA"), Path::new("/dev/sdb1"));
         let expect: Vec<OsString> = ["-L", "DATA", "-F", "/dev/sdb1"]
             .iter()
             .map(OsString::from)
@@ -607,11 +606,7 @@ mod tests {
 
     #[test]
     fn format_argv_fat32_uses_n_flag() {
-        let argv = build_format_argv(
-            &FormatFsType::Fat32,
-            Some("BOOT"),
-            Path::new("/dev/sdc1"),
-        );
+        let argv = build_format_argv(&FormatFsType::Fat32, Some("BOOT"), Path::new("/dev/sdc1"));
         let expect: Vec<OsString> = ["-n", "BOOT", "/dev/sdc1"]
             .iter()
             .map(OsString::from)
@@ -622,16 +617,14 @@ mod tests {
     #[test]
     fn format_argv_no_label() {
         let argv = build_format_argv(&FormatFsType::Xfs, None, Path::new("/dev/sdd1"));
-        let expect: Vec<OsString> =
-            ["-f", "/dev/sdd1"].iter().map(OsString::from).collect();
+        let expect: Vec<OsString> = ["-f", "/dev/sdd1"].iter().map(OsString::from).collect();
         assert_eq!(argv, expect);
     }
 
     #[test]
     fn format_argv_ntfs_quick() {
         let argv = build_format_argv(&FormatFsType::Ntfs, None, Path::new("/dev/sde1"));
-        let expect: Vec<OsString> =
-            ["-Q", "/dev/sde1"].iter().map(OsString::from).collect();
+        let expect: Vec<OsString> = ["-Q", "/dev/sde1"].iter().map(OsString::from).collect();
         assert_eq!(argv, expect);
     }
 
@@ -665,19 +658,15 @@ mod tests {
 
     #[test]
     fn wipe_rejects_non_dev_path() {
-        let err = wipe_partition(Path::new("/tmp/not-a-device"), WipeMode::Zeros, |_| {})
-            .unwrap_err();
+        let err =
+            wipe_partition(Path::new("/tmp/not-a-device"), WipeMode::Zeros, |_| {}).unwrap_err();
         assert!(err.to_string().contains("not a valid /dev"));
     }
 
     #[test]
     fn clone_rejects_non_dev_paths() {
-        let err = clone_partition(
-            Path::new("/tmp/src.img"),
-            Path::new("/tmp/dst.img"),
-            |_| {},
-        )
-        .unwrap_err();
+        let err = clone_partition(Path::new("/tmp/src.img"), Path::new("/tmp/dst.img"), |_| {})
+            .unwrap_err();
         assert!(err.to_string().contains("not a valid /dev"));
     }
 }

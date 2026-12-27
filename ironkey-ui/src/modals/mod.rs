@@ -11,8 +11,8 @@ pub mod pwreset;
 pub mod typed_confirm;
 pub mod wipe;
 
-use iced::{Element, Length};
 use iced::widget::{container, opaque, stack};
+use iced::{Element, Length};
 
 /// Wrap `content` with a `modal` overlay centered on screen.
 pub fn overlay<'a, Message: 'a + Clone>(
@@ -25,7 +25,13 @@ pub fn overlay<'a, Message: 'a + Clone>(
             container(modal)
                 .style(|_| iced::widget::container::Style {
                     background: Some(
-                        iced::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.75 }.into()
+                        iced::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.75
+                        }
+                        .into()
                     ),
                     ..Default::default()
                 })

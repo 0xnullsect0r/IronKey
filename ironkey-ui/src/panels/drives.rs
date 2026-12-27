@@ -1,20 +1,17 @@
 //! Left panel: drive tree and partition listing.
 
-use iced::{Element, Length};
-use iced::widget::{button, column, container, row, scrollable, text, Space};
-use ironkey_drives::{DriveInfo, PartitionStatus, format_size};
 use crate::app::{IronKeyApp, Message};
 use crate::theme;
+use iced::widget::{button, column, container, row, scrollable, text, Space};
+use iced::{Element, Length};
+use ironkey_drives::{format_size, DriveInfo, PartitionStatus};
 
 pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
     let title = text("DRIVES & PARTITIONS")
         .size(11)
         .color(theme::TEXT_SECONDARY);
 
-    let mut items: Vec<Element<Message>> = vec![
-        title.into(),
-        Space::new().height(6).into(),
-    ];
+    let mut items: Vec<Element<Message>> = vec![title.into(), Space::new().height(6).into()];
 
     for (idx, drive) in app.drives().iter().enumerate() {
         let is_expanded = app.expanded_drives().contains(&idx);
@@ -45,10 +42,8 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
         );
     }
 
-    let scroll = scrollable(
-        column(items).spacing(2).padding(8).width(Length::Fill),
-    )
-    .height(Length::Fill);
+    let scroll =
+        scrollable(column(items).spacing(2).padding(8).width(Length::Fill)).height(Length::Fill);
 
     container(scroll)
         .style(theme::panel_style)
@@ -59,7 +54,13 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
 
 fn drive_row<'a>(drive: &'a DriveInfo, idx: usize) -> Element<'a, Message> {
     let icon = if drive.rotational { "◎" } else { "▣" };
-    let kind = if drive.removable { "USB" } else if drive.rotational { "HDD" } else { "SSD" };
+    let kind = if drive.removable {
+        "USB"
+    } else if drive.rotational {
+        "HDD"
+    } else {
+        "SSD"
+    };
     let model = drive.model.as_deref().unwrap_or("Unknown");
     let size = format_size(drive.size_bytes);
 
@@ -68,7 +69,10 @@ fn drive_row<'a>(drive: &'a DriveInfo, idx: usize) -> Element<'a, Message> {
         ironkey_drives::DriveStatus::Error(_) => theme::ACCENT_DANGER,
     };
 
-    let label = format!("{} /dev/{}  [{}]  {}  ({})", icon, drive.device, kind, model, size);
+    let label = format!(
+        "{} /dev/{}  [{}]  {}  ({})",
+        icon, drive.device, kind, model, size
+    );
 
     button(
         row![

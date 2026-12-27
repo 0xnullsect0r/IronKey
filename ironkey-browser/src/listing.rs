@@ -70,7 +70,11 @@ pub fn list_directory(directory: &Path) -> Result<Vec<FileEntry>> {
         let entry = match entry {
             Ok(e) => e,
             Err(e) => {
-                log::warn!("Skipping unreadable entry in {}: {}", directory.display(), e);
+                log::warn!(
+                    "Skipping unreadable entry in {}: {}",
+                    directory.display(),
+                    e
+                );
                 continue;
             }
         };
@@ -102,21 +106,20 @@ pub fn list_directory(directory: &Path) -> Result<Vec<FileEntry>> {
             FileKind::Other
         };
 
-        let modified = metadata
-            .modified()
-            .ok()
-            .map(DateTime::<Local>::from);
+        let modified = metadata.modified().ok().map(DateTime::<Local>::from);
 
         let permissions = format_permissions(&metadata);
-        let extension = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase());
+        let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
 
         entries.push(FileEntry {
             name,
             path,
             kind,
-            size: if metadata.is_file() { metadata.len() } else { 0 },
+            size: if metadata.is_file() {
+                metadata.len()
+            } else {
+                0
+            },
             modified,
             permissions,
             extension,
@@ -124,12 +127,10 @@ pub fn list_directory(directory: &Path) -> Result<Vec<FileEntry>> {
     }
 
     // Sort: directories first, then by name (case-insensitive)
-    entries.sort_by(|a, b| {
-        match (a.is_dir(), b.is_dir()) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-        }
+    entries.sort_by(|a, b| match (a.is_dir(), b.is_dir()) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
     Ok(entries)
@@ -236,7 +237,10 @@ mod tests {
         assert_eq!(link_entry.kind, FileKind::Symlink);
         assert!(!link_entry.is_dir());
 
-        assert_eq!(read_link_target(&link).as_deref(), Some(target_dir.as_path()));
+        assert_eq!(
+            read_link_target(&link).as_deref(),
+            Some(target_dir.as_path())
+        );
     }
 
     #[cfg(unix)]

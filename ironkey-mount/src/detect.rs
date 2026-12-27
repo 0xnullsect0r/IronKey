@@ -87,7 +87,7 @@ pub fn detect_filesystem(device_path: &Path) -> Result<FsType> {
     // superblock magic lives at offset 0x10040 (65600), so the buffer must be
     // larger than 64 KiB or btrfs can never be detected.
     let mut buf = vec![0u8; 0x11000]; // 68 KiB
-    // A single `read` may short-read; loop until the buffer is full or EOF.
+                                      // A single `read` may short-read; loop until the buffer is full or EOF.
     let mut n = 0usize;
     loop {
         match f.read(&mut buf[n..]) {
@@ -113,8 +113,7 @@ pub fn detect_filesystem(device_path: &Path) -> Result<FsType> {
 pub fn detect_by_magic(buf: &[u8]) -> FsType {
     macro_rules! sig_at {
         ($offset:expr, $magic:expr) => {
-            buf.len() > $offset + $magic.len()
-                && &buf[$offset..$offset + $magic.len()] == $magic
+            buf.len() > $offset + $magic.len() && &buf[$offset..$offset + $magic.len()] == $magic
         };
     }
 
@@ -126,7 +125,8 @@ pub fn detect_by_magic(buf: &[u8]) -> FsType {
         if buf.len() > 0x463 {
             // Distinguish ext2/3/4 by the journal/extents feature flags.
             let feat_compat = u32::from_le_bytes([buf[0x45C], buf[0x45D], buf[0x45E], buf[0x45F]]);
-            let feat_incompat = u32::from_le_bytes([buf[0x460], buf[0x461], buf[0x462], buf[0x463]]);
+            let feat_incompat =
+                u32::from_le_bytes([buf[0x460], buf[0x461], buf[0x462], buf[0x463]]);
             if feat_incompat & 0x40 != 0 {
                 // INCOMPAT_EXTENTS → ext4
                 return FsType::Ext4;

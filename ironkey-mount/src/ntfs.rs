@@ -62,11 +62,7 @@ fn mount_ntfs_fuse(device: &Path, mount_point: &Path, opts: &MountOptions) -> Re
         .status()
         .with_context(|| "Failed to run ntfs-3g")?;
     if !status.success() {
-        anyhow::bail!(
-            "ntfs-3g failed for {} (exit: {})",
-            device.display(),
-            status
-        );
+        anyhow::bail!("ntfs-3g failed for {} (exit: {})", device.display(), status);
     }
     Ok(())
 }

@@ -342,7 +342,11 @@ mod tests {
     fn content_scan_handles_binary_without_panic() {
         let dir = tempdir().unwrap();
         // Invalid UTF-8 bytes; must be scanned lossily, never panic.
-        std::fs::write(dir.path().join("bin"), [0xFF, 0xFE, b'n', b'e', b'e', b'd', b'l', b'e']).unwrap();
+        std::fs::write(
+            dir.path().join("bin"),
+            [0xFF, 0xFE, b'n', b'e', b'e', b'd', b'l', b'e'],
+        )
+        .unwrap();
         let opts = SearchOpts {
             content_pattern: Some("needle".to_string()),
             ..Default::default()

@@ -275,18 +275,21 @@ mod tests {
         std::fs::write(dir.join("sub/y"), b"").unwrap();
         let entries = vec![
             (PathBuf::from("x"), hash_file(&dir.join("x")).unwrap()),
-            (PathBuf::from("sub/y"), hash_file(&dir.join("sub/y")).unwrap()),
+            (
+                PathBuf::from("sub/y"),
+                hash_file(&dir.join("sub/y")).unwrap(),
+            ),
         ];
         let m = dir.join(MANIFEST_SHA256);
         write_sha256_manifest(&m, &entries).unwrap();
         let text = std::fs::read_to_string(&m).unwrap();
-        assert_eq!(
-            text,
-            format!("{ABC_SHA256}  x\n{EMPTY_SHA256}  sub/y\n")
-        );
+        assert_eq!(text, format!("{ABC_SHA256}  x\n{EMPTY_SHA256}  sub/y\n"));
         assert!(verify_sha256_manifest(&dir, &m).unwrap().is_empty());
         std::fs::write(dir.join("x"), b"abd").unwrap();
-        assert_eq!(verify_sha256_manifest(&dir, &m).unwrap(), vec!["x".to_string()]);
+        assert_eq!(
+            verify_sha256_manifest(&dir, &m).unwrap(),
+            vec!["x".to_string()]
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

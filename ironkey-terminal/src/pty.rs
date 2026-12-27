@@ -64,7 +64,13 @@ fn clamp_dim(v: u16) -> u16 {
 
 /// Return the best available shell on this system.
 fn find_shell() -> String {
-    for shell in &["/usr/bin/zsh", "/bin/zsh", "/usr/bin/bash", "/bin/bash", "/bin/sh"] {
+    for shell in &[
+        "/usr/bin/zsh",
+        "/bin/zsh",
+        "/usr/bin/bash",
+        "/bin/bash",
+        "/bin/sh",
+    ] {
         if std::path::Path::new(shell).exists() {
             return shell.to_string();
         }
@@ -109,10 +115,7 @@ impl PtySession {
         // Set IronKey-specific environment
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env(
-            "IRONKEY_VERSION",
-            env!("CARGO_PKG_VERSION"),
-        );
+        cmd.env("IRONKEY_VERSION", env!("CARGO_PKG_VERSION"));
 
         let child = pair
             .slave

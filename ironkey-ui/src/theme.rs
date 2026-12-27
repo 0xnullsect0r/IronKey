@@ -1,24 +1,89 @@
 //! IronKey colour palette, fonts, and custom iced Theme.
 
-use iced::{Color, Theme, theme::Palette};
+use iced::{theme::Palette, Color, Theme};
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Colour palette constants
 // ──────────────────────────────────────────────────────────────────────────────
 
-pub const BG_BASE: Color = Color { r: 0.039, g: 0.047, b: 0.059, a: 1.0 };
-pub const BG_PANEL: Color = Color { r: 0.059, g: 0.075, b: 0.094, a: 1.0 };
-pub const BG_ELEVATED: Color = Color { r: 0.086, g: 0.106, b: 0.133, a: 1.0 };
-pub const BORDER_DEFAULT: Color = Color { r: 0.118, g: 0.145, b: 0.188, a: 1.0 };
-pub const BORDER_ACTIVE: Color = Color { r: 0.0, g: 0.278, b: 0.671, a: 1.0 };
-pub const ACCENT_PRIMARY: Color = Color { r: 0.0, g: 0.831, b: 1.0, a: 1.0 };
-pub const ACCENT_SECONDARY: Color = Color { r: 0.0, g: 0.278, b: 0.671, a: 1.0 };
-pub const ACCENT_DANGER: Color = Color { r: 1.0, g: 0.231, b: 0.231, a: 1.0 };
-pub const ACCENT_WARNING: Color = Color { r: 1.0, g: 0.722, b: 0.0, a: 1.0 };
-pub const ACCENT_SUCCESS: Color = Color { r: 0.0, g: 1.0, b: 0.612, a: 1.0 };
-pub const TEXT_PRIMARY: Color = Color { r: 0.910, g: 0.929, b: 0.953, a: 1.0 };
-pub const TEXT_SECONDARY: Color = Color { r: 0.353, g: 0.392, b: 0.471, a: 1.0 };
-pub const TEXT_CODE: Color = Color { r: 0.0, g: 0.831, b: 1.0, a: 1.0 };
+pub const BG_BASE: Color = Color {
+    r: 0.039,
+    g: 0.047,
+    b: 0.059,
+    a: 1.0,
+};
+pub const BG_PANEL: Color = Color {
+    r: 0.059,
+    g: 0.075,
+    b: 0.094,
+    a: 1.0,
+};
+pub const BG_ELEVATED: Color = Color {
+    r: 0.086,
+    g: 0.106,
+    b: 0.133,
+    a: 1.0,
+};
+pub const BORDER_DEFAULT: Color = Color {
+    r: 0.118,
+    g: 0.145,
+    b: 0.188,
+    a: 1.0,
+};
+pub const BORDER_ACTIVE: Color = Color {
+    r: 0.0,
+    g: 0.278,
+    b: 0.671,
+    a: 1.0,
+};
+pub const ACCENT_PRIMARY: Color = Color {
+    r: 0.0,
+    g: 0.831,
+    b: 1.0,
+    a: 1.0,
+};
+pub const ACCENT_SECONDARY: Color = Color {
+    r: 0.0,
+    g: 0.278,
+    b: 0.671,
+    a: 1.0,
+};
+pub const ACCENT_DANGER: Color = Color {
+    r: 1.0,
+    g: 0.231,
+    b: 0.231,
+    a: 1.0,
+};
+pub const ACCENT_WARNING: Color = Color {
+    r: 1.0,
+    g: 0.722,
+    b: 0.0,
+    a: 1.0,
+};
+pub const ACCENT_SUCCESS: Color = Color {
+    r: 0.0,
+    g: 1.0,
+    b: 0.612,
+    a: 1.0,
+};
+pub const TEXT_PRIMARY: Color = Color {
+    r: 0.910,
+    g: 0.929,
+    b: 0.953,
+    a: 1.0,
+};
+pub const TEXT_SECONDARY: Color = Color {
+    r: 0.353,
+    g: 0.392,
+    b: 0.471,
+    a: 1.0,
+};
+pub const TEXT_CODE: Color = Color {
+    r: 0.0,
+    g: 0.831,
+    b: 1.0,
+    a: 1.0,
+};
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Theme builder
@@ -43,8 +108,8 @@ pub fn ironkey_theme() -> Theme {
 // Helper: create a styled container background
 // ──────────────────────────────────────────────────────────────────────────────
 
-use iced::{Border, Shadow};
 use iced::widget::container;
+use iced::{Border, Shadow};
 
 /// A panel surface style (slightly elevated background with default border).
 pub fn panel_style(_theme: &Theme) -> container::Style {
@@ -71,7 +136,12 @@ pub fn active_panel_style(_theme: &Theme) -> container::Style {
             radius: 4.0.into(),
         },
         shadow: Shadow {
-            color: Color { r: 0.0, g: 0.278, b: 0.671, a: 0.4 },
+            color: Color {
+                r: 0.0,
+                g: 0.278,
+                b: 0.671,
+                a: 0.4,
+            },
             offset: iced::Vector { x: 0.0, y: 0.0 },
             blur_radius: 8.0,
         },
@@ -98,7 +168,15 @@ pub fn header_style(_theme: &Theme) -> container::Style {
 /// A danger button background (destructive actions).
 pub fn danger_button_style(_theme: &Theme) -> iced::widget::button::Style {
     iced::widget::button::Style {
-        background: Some(Color { r: 0.6, g: 0.05, b: 0.05, a: 1.0 }.into()),
+        background: Some(
+            Color {
+                r: 0.6,
+                g: 0.05,
+                b: 0.05,
+                a: 1.0,
+            }
+            .into(),
+        ),
         text_color: TEXT_PRIMARY,
         border: Border {
             color: ACCENT_DANGER,
@@ -125,7 +203,11 @@ pub fn list_button_style(
     Style {
         background,
         text_color: TEXT_PRIMARY,
-        border: iced::Border { color: Color::TRANSPARENT, width: 0.0, radius: 2.0.into() },
+        border: iced::Border {
+            color: Color::TRANSPARENT,
+            width: 0.0,
+            radius: 2.0.into(),
+        },
         ..Style::default()
     }
 }

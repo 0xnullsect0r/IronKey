@@ -1,9 +1,9 @@
 //! Horizontal partition bar visualizer (scaled disk layout).
 
-use iced::{Element, Length};
-use iced::widget::{container, row, text, Space};
-use ironkey_drives::DriveInfo;
 use crate::theme;
+use iced::widget::{container, row, text, Space};
+use iced::{Element, Length};
+use ironkey_drives::DriveInfo;
 
 /// View the partition layout of a drive as a horizontal bar.
 pub fn view<'a, Message: 'a + Clone>(drive: &'a DriveInfo) -> Element<'a, Message> {

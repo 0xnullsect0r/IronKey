@@ -1,9 +1,9 @@
 //! Hex dump viewer widget.
 
-use iced::{Element, Font, Length};
-use iced::widget::{column, row, scrollable, text};
-use ironkey_browser::viewer::{HexLine, ViewedContent, ViewMode};
 use crate::theme;
+use iced::widget::{column, row, scrollable, text};
+use iced::{Element, Font, Length};
+use ironkey_browser::viewer::{HexLine, ViewMode, ViewedContent};
 
 /// Render a `ViewedContent` (text or hex dump) in the viewer modal.
 pub fn view<'a, Message: 'a>(content: &'a ViewedContent) -> Element<'a, Message> {
@@ -26,11 +26,9 @@ pub fn view<'a, Message: 'a>(content: &'a ViewedContent) -> Element<'a, Message>
                 .iter()
                 .map(|line| hex_line_view(line))
                 .collect();
-            scrollable(
-                column(lines).spacing(0).width(Length::Fill),
-            )
-            .height(Length::Fill)
-            .into()
+            scrollable(column(lines).spacing(0).width(Length::Fill))
+                .height(Length::Fill)
+                .into()
         }
     }
 }
@@ -46,9 +44,7 @@ fn hex_line_view<'a, Message: 'a>(line: &'a HexLine) -> Element<'a, Message> {
     while hex_parts.len() < 16 {
         hex_parts.push("  ".to_string());
     }
-    let hex_str = hex_parts[..8].join(" ")
-        + "  "
-        + &hex_parts[8..].join(" ");
+    let hex_str = hex_parts[..8].join(" ") + "  " + &hex_parts[8..].join(" ");
 
     let hex = text(hex_str)
         .size(11)

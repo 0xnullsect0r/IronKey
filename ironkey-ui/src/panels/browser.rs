@@ -1,15 +1,13 @@
 //! Center panel: file browser.
 
-use iced::{Element, Length};
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
-use ironkey_browser::listing::FileKind;
 use crate::app::{IronKeyApp, Message};
 use crate::theme;
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::{Element, Length};
+use ironkey_browser::listing::FileKind;
 
 pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
-    let title = text("FILE BROWSER")
-        .size(11)
-        .color(theme::TEXT_SECONDARY);
+    let title = text("FILE BROWSER").size(11).color(theme::TEXT_SECONDARY);
 
     // Breadcrumb path bar
     let breadcrumb = view_breadcrumb(app);
@@ -67,11 +65,7 @@ fn view_file_toolbar(app: &IronKeyApp) -> Element<'_, Message> {
     let has_sel = app.selected_file().is_some();
     let has_clip = app.clipboard().is_some();
 
-    fn tbtn<'a>(
-        label: &'static str,
-        msg: Message,
-        enabled: bool,
-    ) -> Element<'a, Message> {
+    fn tbtn<'a>(label: &'static str, msg: Message, enabled: bool) -> Element<'a, Message> {
         let b = button(text(label).size(11));
         if enabled { b.on_press(msg) } else { b }
             .padding([2, 6])
@@ -79,13 +73,13 @@ fn view_file_toolbar(app: &IronKeyApp) -> Element<'_, Message> {
     }
 
     row![
-        tbtn("+Dir",    Message::FileNewFolderStart,     true),
-        tbtn("Copy",   Message::FileCopySelected,        has_sel),
-        tbtn("Cut",    Message::FileCutSelected,         has_sel),
-        tbtn("Paste",  Message::FilePasteSelected,       has_clip),
-        tbtn("Rename", Message::FileRenameStart,         has_sel),
-        tbtn("Delete", Message::FileDeleteSelected,      has_sel),
-        tbtn("Props",  Message::FilePropertiesSelected,  has_sel),
+        tbtn("+Dir", Message::FileNewFolderStart, true),
+        tbtn("Copy", Message::FileCopySelected, has_sel),
+        tbtn("Cut", Message::FileCutSelected, has_sel),
+        tbtn("Paste", Message::FilePasteSelected, has_clip),
+        tbtn("Rename", Message::FileRenameStart, has_sel),
+        tbtn("Delete", Message::FileDeleteSelected, has_sel),
+        tbtn("Props", Message::FilePropertiesSelected, has_sel),
     ]
     .spacing(4)
     .into()
@@ -183,10 +177,22 @@ fn view_breadcrumb(app: &IronKeyApp) -> Element<'_, Message> {
 
 fn view_file_list(app: &IronKeyApp) -> Element<'_, Message> {
     let header = row![
-        text("Name").size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(5)),
-        text("Size").size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(1)),
-        text("Modified").size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(2)),
-        text("Perm").size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(1)),
+        text("Name")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::FillPortion(5)),
+        text("Size")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::FillPortion(1)),
+        text("Modified")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::FillPortion(2)),
+        text("Perm")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::FillPortion(1)),
     ]
     .spacing(4)
     .padding([0, 4]);
@@ -229,10 +235,22 @@ fn view_file_list(app: &IronKeyApp) -> Element<'_, Message> {
         let activate_idx = idx;
         let file_row = button(
             row![
-                text(name_label).size(12).color(name_color).width(Length::FillPortion(5)),
-                text(size_label).size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(1)),
-                text(date_label).size(11).color(theme::TEXT_SECONDARY).width(Length::FillPortion(2)),
-                text(perm_label).size(10).color(theme::TEXT_SECONDARY).width(Length::FillPortion(1)),
+                text(name_label)
+                    .size(12)
+                    .color(name_color)
+                    .width(Length::FillPortion(5)),
+                text(size_label)
+                    .size(11)
+                    .color(theme::TEXT_SECONDARY)
+                    .width(Length::FillPortion(1)),
+                text(date_label)
+                    .size(11)
+                    .color(theme::TEXT_SECONDARY)
+                    .width(Length::FillPortion(2)),
+                text(perm_label)
+                    .size(10)
+                    .color(theme::TEXT_SECONDARY)
+                    .width(Length::FillPortion(1)),
             ]
             .spacing(4),
         )
@@ -257,9 +275,12 @@ fn file_icon(kind: &FileKind, ext: Option<&str>) -> &'static str {
         FileKind::RegularFile => match ext {
             Some("rs") => "·",
             Some("txt") | Some("md") | Some("log") => "·",
-            Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("bmp") | Some("svg") => "▤",
+            Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("bmp") | Some("svg") => {
+                "▤"
+            }
             Some("zip") | Some("tar") | Some("gz") | Some("xz") | Some("bz2") | Some("zst") => "▥",
-            Some("py") | Some("js") | Some("ts") | Some("go") | Some("c") | Some("cpp") | Some("h") => "·",
+            Some("py") | Some("js") | Some("ts") | Some("go") | Some("c") | Some("cpp")
+            | Some("h") => "·",
             Some("json") | Some("toml") | Some("yaml") | Some("yml") | Some("xml") => "⚙",
             Some("sh") | Some("bash") | Some("zsh") => "$",
             Some("pdf") => "▤",

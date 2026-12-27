@@ -219,8 +219,8 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
         .unwrap_or(0);
     let size_bytes = size_sectors.saturating_mul(512);
 
-    let start_sector: Option<u64> = read_sys_str(&sys_path.join("start"))
-        .and_then(|s| s.parse().ok());
+    let start_sector: Option<u64> =
+        read_sys_str(&sys_path.join("start")).and_then(|s| s.parse().ok());
 
     let (filesystem, mount_point) = get_mount_info(device_path);
     let uuid = lookup_symlink_dir("/dev/disk/by-uuid", device_path);

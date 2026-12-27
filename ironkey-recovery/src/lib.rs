@@ -30,16 +30,14 @@ pub mod extract;
 pub mod pwreset;
 pub mod recover;
 
-pub use bootos::{detect_installed_oses, parse_os_prober, DetectedOs, OsKind};
 pub use audit::AuditLog;
+pub use bootos::{detect_installed_oses, parse_os_prober, DetectedOs, OsKind};
 pub use evidence::{hash_file, hash_reader, Hashes};
 pub use extract::{
-    extract_all, extract_all_verified, scan_source, ExtractProgress, ExtractReport,
-    ExtractSummary,
+    extract_all, extract_all_verified, scan_source, ExtractProgress, ExtractReport, ExtractSummary,
 };
 pub use pwreset::{
     clear_windows_password, clear_windows_password_with_backup, list_windows_accounts,
-    reset_linux_password, reset_linux_password_with_backup, PasswordResetOutcome,
-    WindowsAccount,
+    reset_linux_password, reset_linux_password_with_backup, PasswordResetOutcome, WindowsAccount,
 };
 pub use recover::{run_carve, run_carve_verified, CarveReport, CarveTool, RecoverProgress};

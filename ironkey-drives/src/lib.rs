@@ -9,8 +9,7 @@ pub mod ops;
 pub mod smart;
 
 pub use enumerate::{
-    enumerate_drives, format_size, DriveInfo, DriveStatus, PartitionInfo,
-    PartitionStatus,
+    enumerate_drives, format_size, DriveInfo, DriveStatus, PartitionInfo, PartitionStatus,
 };
 pub use ops::{CloneProgress, FormatOpts, WipeMode};
 pub use smart::SmartData;

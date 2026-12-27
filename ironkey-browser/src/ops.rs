@@ -27,14 +27,19 @@ where
     F: FnMut(u64, u64),
 {
     // Inspect the source without following symlinks.
-    let src_meta = std::fs::symlink_metadata(src)
-        .with_context(|| format!("Stat {}", src.display()))?;
+    let src_meta =
+        std::fs::symlink_metadata(src).with_context(|| format!("Stat {}", src.display()))?;
 
     if src_meta.is_symlink() {
-        let target = std::fs::read_link(src)
-            .with_context(|| format!("Reading link {}", src.display()))?;
-        symlink(&target, dst)
-            .with_context(|| format!("Recreating symlink {} -> {}", dst.display(), target.display()))?;
+        let target =
+            std::fs::read_link(src).with_context(|| format!("Reading link {}", src.display()))?;
+        symlink(&target, dst).with_context(|| {
+            format!(
+                "Recreating symlink {} -> {}",
+                dst.display(),
+                target.display()
+            )
+        })?;
         progress(0, 0);
         return Ok(0);
     }
@@ -47,10 +52,10 @@ where
     }
 
     let total = src_meta.len();
-    let mut reader = std::fs::File::open(src)
-        .with_context(|| format!("Opening {}", src.display()))?;
-    let mut writer = std::fs::File::create(dst)
-        .with_context(|| format!("Creating {}", dst.display()))?;
+    let mut reader =
+        std::fs::File::open(src).with_context(|| format!("Opening {}", src.display()))?;
+    let mut writer =
+        std::fs::File::create(dst).with_context(|| format!("Creating {}", dst.display()))?;
 
     let mut buf = vec![0u8; COPY_BUF_SIZE];
     let mut copied: u64 = 0;
@@ -100,8 +105,9 @@ pub fn move_file(src: &Path, dst: &Path) -> Result<()> {
         Err(_) => {
             // Cross-device (EXDEV) or similar: copy then delete the source.
             copy_file(src, dst)?;
-            delete_file(src)
-                .with_context(|| format!("Deleting source {} after cross-device move", src.display()))?;
+            delete_file(src).with_context(|| {
+                format!("Deleting source {} after cross-device move", src.display())
+            })?;
             Ok(())
         }
     }
@@ -137,8 +143,8 @@ pub fn rename_file(src: &Path, new_name: &str) -> Result<PathBuf> {
 /// link — its target (and anything the target points into) is never touched,
 /// even if the link points at a directory.
 pub fn delete_file(path: &Path) -> Result<()> {
-    let meta = std::fs::symlink_metadata(path)
-        .with_context(|| format!("Stat {}", path.display()))?;
+    let meta =
+        std::fs::symlink_metadata(path).with_context(|| format!("Stat {}", path.display()))?;
 
     if meta.is_symlink() {
         // `remove_file` removes the link itself, not the target.
@@ -148,8 +154,7 @@ pub fn delete_file(path: &Path) -> Result<()> {
         std::fs::remove_dir(path)
             .with_context(|| format!("Removing directory {} (must be empty)", path.display()))?;
     } else {
-        std::fs::remove_file(path)
-            .with_context(|| format!("Removing file {}", path.display()))?;
+        std::fs::remove_file(path).with_context(|| format!("Removing file {}", path.display()))?;
     }
     Ok(())
 }
@@ -162,8 +167,7 @@ pub fn delete_dir_recursive(path: &Path) -> Result<()> {
 
 /// Create a new directory at `path`.
 pub fn create_directory(path: &Path) -> Result<()> {
-    std::fs::create_dir(path)
-        .with_context(|| format!("Creating directory {}", path.display()))
+    std::fs::create_dir(path).with_context(|| format!("Creating directory {}", path.display()))
 }
 
 #[cfg(test)]

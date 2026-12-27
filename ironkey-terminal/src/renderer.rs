@@ -99,7 +99,13 @@ fn indexed_to_rgba(i: u8) -> [f32; 4] {
             let r_val = idx / 36;
             // `55 + v * 40` for v in 1..=5 stays within u8 (max 255), but use
             // saturating arithmetic so the mapping can never overflow/panic.
-            let scale = |v: u8| if v == 0 { 0 } else { 55u8.saturating_add(v.saturating_mul(40)) };
+            let scale = |v: u8| {
+                if v == 0 {
+                    0
+                } else {
+                    55u8.saturating_add(v.saturating_mul(40))
+                }
+            };
             (scale(r_val), scale(g_val), scale(b_val))
         }
         232..=255 => {
@@ -348,7 +354,11 @@ impl<'a> Perform for Performer<'a> {
                 // Erase in line. Without a column cursor we can only model the
                 // "erase entire line" (param 2) case precisely; treat it as a
                 // line clear, which also bounds progress-style redraws.
-                let mode = params.iter().next().and_then(|p| p.first().copied()).unwrap_or(0);
+                let mode = params
+                    .iter()
+                    .next()
+                    .and_then(|p| p.first().copied())
+                    .unwrap_or(0);
                 if mode == 2 {
                     self.clear_current_line();
                     *self.cr_pending = false;
@@ -357,7 +367,11 @@ impl<'a> Perform for Performer<'a> {
             'J' => {
                 // Erase in display with param 2/3 clears the screen; drop the
                 // in-progress line so a `clear`/TUI redraw doesn't accumulate.
-                let mode = params.iter().next().and_then(|p| p.first().copied()).unwrap_or(0);
+                let mode = params
+                    .iter()
+                    .next()
+                    .and_then(|p| p.first().copied())
+                    .unwrap_or(0);
                 if mode == 2 || mode == 3 {
                     self.clear_current_line();
                     *self.cr_pending = false;
@@ -372,13 +386,7 @@ impl<'a> Perform for Performer<'a> {
         }
     }
 
-    fn hook(
-        &mut self,
-        _params: &vte::Params,
-        _intermediates: &[u8],
-        _ignore: bool,
-        _action: char,
-    ) {
+    fn hook(&mut self, _params: &vte::Params, _intermediates: &[u8], _ignore: bool, _action: char) {
     }
 
     fn put(&mut self, _byte: u8) {}
@@ -729,7 +737,10 @@ mod tests {
         state.feed(b"\x1b[?25h");
         state.feed(b"normal text\n");
         // The parser survived and still produced the trailing line.
-        assert!(state.lines.iter().any(|l| l.plain_text().contains("normal text")));
+        assert!(state
+            .lines
+            .iter()
+            .any(|l| l.plain_text().contains("normal text")));
     }
 
     #[test]

@@ -52,7 +52,13 @@ impl HexLine {
     pub fn ascii_str(&self) -> String {
         self.bytes
             .iter()
-            .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' })
+            .map(|&b| {
+                if b.is_ascii_graphic() || b == b' ' {
+                    b as char
+                } else {
+                    '.'
+                }
+            })
             .collect()
     }
 }
@@ -62,12 +68,10 @@ const MAX_VIEW_BYTES: usize = 512 * 1024; // 512 KiB
 
 /// Read and render file content for the viewer panel.
 pub fn view_file(path: &Path) -> Result<ViewedContent> {
-    let meta = std::fs::metadata(path)
-        .with_context(|| format!("Stat {}", path.display()))?;
+    let meta = std::fs::metadata(path).with_context(|| format!("Stat {}", path.display()))?;
     let file_size = meta.len();
 
-    let f = std::fs::File::open(path)
-        .with_context(|| format!("Opening {}", path.display()))?;
+    let f = std::fs::File::open(path).with_context(|| format!("Opening {}", path.display()))?;
 
     // Read at most MAX_VIEW_BYTES regardless of the reported size. Using a
     // length-limited reader + read_to_end avoids two bugs: a single `read()`

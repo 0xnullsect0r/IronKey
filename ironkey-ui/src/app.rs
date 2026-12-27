@@ -1,20 +1,15 @@
 //! Main application state, message types, update logic, and top-level view.
 
-use iced::{
-    Element, Length, Subscription, Task,
-};
-use iced::widget::{
-    button, column, container, row, text, Space,
-    PaneGrid,
-};
 use iced::widget::pane_grid::{self, Axis, Content as PaneContent, ResizeEvent};
+use iced::widget::{button, column, container, row, text, PaneGrid, Space};
+use iced::{Element, Length, Subscription, Task};
 use ironkey_browser::listing::FileEntry;
 use ironkey_drives::{DriveInfo, PartitionInfo, SmartData};
 use ironkey_terminal::TerminalState;
 use sysinfo::System;
 
 use crate::disk_ops::{self, CloneTarget, DiskOpEvent};
-use crate::io_stats::{DiskStats, format_rate};
+use crate::io_stats::{format_rate, DiskStats};
 use crate::theme;
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -109,8 +104,13 @@ pub enum Modal {
 /// A pending password-reset action awaiting typed confirmation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PwResetAction {
-    ClearWindows { username: String },
-    ResetLinux { username: String, new_password: Option<String> },
+    ClearWindows {
+        username: String,
+    },
+    ResetLinux {
+        username: String,
+        new_password: Option<String>,
+    },
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -268,13 +268,17 @@ impl IronKeyApp {
         // terminal 20 %, recovery 25 % so the recovery buttons are not clipped
         // at 1280 px (each split defaults to 50/50 otherwise).
         let (mut panes, drives_pane) = pane_grid::State::new(PaneKind::Drives);
-        if let Some((browser_pane, s1)) = panes.split(Axis::Vertical, drives_pane, PaneKind::Browser) {
+        if let Some((browser_pane, s1)) =
+            panes.split(Axis::Vertical, drives_pane, PaneKind::Browser)
+        {
             panes.resize(s1, 0.25);
             if let Some((terminal_pane, s2)) =
                 panes.split(Axis::Vertical, browser_pane, PaneKind::Terminal)
             {
                 panes.resize(s2, 0.40);
-                if let Some((_, s3)) = panes.split(Axis::Vertical, terminal_pane, PaneKind::Recovery) {
+                if let Some((_, s3)) =
+                    panes.split(Axis::Vertical, terminal_pane, PaneKind::Recovery)
+                {
                     panes.resize(s3, 0.44);
                 }
             }
@@ -292,11 +296,10 @@ impl IronKeyApp {
         };
 
         // Try to spawn PTY session (zsh/bash on Linux)
-        let pty_session = ironkey_terminal::PtySession::spawn(
-            ironkey_terminal::pty::PtyOptions::default(),
-        )
-        .map_err(|e| log::warn!("Could not spawn PTY: {}", e))
-        .ok();
+        let pty_session =
+            ironkey_terminal::PtySession::spawn(ironkey_terminal::pty::PtyOptions::default())
+                .map_err(|e| log::warn!("Could not spawn PTY: {}", e))
+                .ok();
 
         let app = Self {
             panes,
@@ -518,7 +521,11 @@ impl IronKeyApp {
 
             Message::DiskOp(event) => {
                 match event {
-                    DiskOpEvent::Progress { fraction, rate_bps, eta_secs } => {
+                    DiskOpEvent::Progress {
+                        fraction,
+                        rate_bps,
+                        eta_secs,
+                    } => {
                         if let Some(Modal::Progress {
                             ref mut progress,
                             ref mut speed_bps,
@@ -561,8 +568,7 @@ impl IronKeyApp {
                         let part = part.clone();
                         // SMART is read from the parent drive, not the partition
                         let drive_name = drive_name_from_partition(dev);
-                        let drive_path =
-                            std::path::PathBuf::from(format!("/dev/{}", drive_name));
+                        let drive_path = std::path::PathBuf::from(format!("/dev/{}", drive_name));
                         self.modal = Some(Modal::Info {
                             part: part.clone(),
                             smart: None,
@@ -570,8 +576,8 @@ impl IronKeyApp {
                         let dev = dev.clone();
                         return Task::perform(
                             async move {
-                                let smart = ironkey_drives::smart::read_smart(&drive_path)
-                                    .unwrap_or(None);
+                                let smart =
+                                    ironkey_drives::smart::read_smart(&drive_path).unwrap_or(None);
                                 (dev, smart)
                             },
                             |(dev, smart)| Message::SmartLoaded(dev, smart),
@@ -583,7 +589,11 @@ impl IronKeyApp {
 
             Message::SmartLoaded(dev, smart) => {
                 let _ = dev;
-                if let Some(Modal::Info { smart: ref mut modal_smart, .. }) = self.modal {
+                if let Some(Modal::Info {
+                    smart: ref mut modal_smart,
+                    ..
+                }) = self.modal
+                {
                     *modal_smart = smart;
                 }
                 Task::none()
@@ -603,32 +613,58 @@ impl IronKeyApp {
 
             Message::ModalConfirmTextChanged(s) => {
                 match &mut self.modal {
-                    Some(Modal::Format { ref mut confirm_text, .. }) => *confirm_text = s,
-                    Some(Modal::NewTable { ref mut confirm_text, .. }) => *confirm_text = s,
-                    Some(Modal::Wipe { ref mut confirm_text, .. }) => *confirm_text = s,
-                    Some(Modal::Clone { ref mut confirm_text, .. }) => *confirm_text = s,
-                    Some(Modal::PasswordReset { ref mut confirm_text, .. }) => *confirm_text = s,
+                    Some(Modal::Format {
+                        ref mut confirm_text,
+                        ..
+                    }) => *confirm_text = s,
+                    Some(Modal::NewTable {
+                        ref mut confirm_text,
+                        ..
+                    }) => *confirm_text = s,
+                    Some(Modal::Wipe {
+                        ref mut confirm_text,
+                        ..
+                    }) => *confirm_text = s,
+                    Some(Modal::Clone {
+                        ref mut confirm_text,
+                        ..
+                    }) => *confirm_text = s,
+                    Some(Modal::PasswordReset {
+                        ref mut confirm_text,
+                        ..
+                    }) => *confirm_text = s,
                     _ => {}
                 }
                 Task::none()
             }
 
             Message::ModalPassphraseChanged(s) => {
-                if let Some(Modal::Passphrase { ref mut passphrase, .. }) = self.modal {
+                if let Some(Modal::Passphrase {
+                    ref mut passphrase, ..
+                }) = self.modal
+                {
                     *passphrase = s;
                 }
                 Task::none()
             }
 
             Message::ModalFsTypeChanged(fs) => {
-                if let Some(Modal::Format { ref mut fs_type, .. }) = self.modal {
+                if let Some(Modal::Format {
+                    ref mut fs_type, ..
+                }) = self.modal
+                {
                     *fs_type = fs;
                 }
                 Task::none()
             }
 
             Message::ModalCloneDestChanged(s) => {
-                if let Some(Modal::Clone { ref mut dest, ref mut error, .. }) = self.modal {
+                if let Some(Modal::Clone {
+                    ref mut dest,
+                    ref mut error,
+                    ..
+                }) = self.modal
+                {
                     *dest = s;
                     *error = None;
                 }
@@ -638,27 +674,54 @@ impl IronKeyApp {
             Message::ModalConfirm => {
                 if let Some(modal) = self.modal.take() {
                     match modal {
-                        Modal::Format { device, confirm_text, fs_type } => {
+                        Modal::Format {
+                            device,
+                            confirm_text,
+                            fs_type,
+                        } => {
                             if !disk_ops::is_confirmed(&confirm_text) {
-                                self.modal = Some(Modal::Format { device, confirm_text, fs_type });
+                                self.modal = Some(Modal::Format {
+                                    device,
+                                    confirm_text,
+                                    fs_type,
+                                });
                                 return Task::none();
                             }
                             if let Some(mp) = self.mount_of(&device) {
-                                self.disk_status =
-                                    format!("Refusing to format /dev/{}: mounted at {}", device, mp);
+                                self.disk_status = format!(
+                                    "Refusing to format /dev/{}: mounted at {}",
+                                    device, mp
+                                );
                                 return Task::none();
                             }
                             let path = std::path::PathBuf::from(format!("/dev/{}", device));
-                            let label = format!("Formatting {} as {}", path.display(), fs_type.display_name());
+                            let label = format!(
+                                "Formatting {} as {}",
+                                path.display(),
+                                fs_type.display_name()
+                            );
                             return self.start_disk_op(label, false, move |_| {
-                                let opts = ironkey_drives::ops::FormatOpts { fs_type, label: None };
+                                let opts = ironkey_drives::ops::FormatOpts {
+                                    fs_type,
+                                    label: None,
+                                };
                                 ironkey_drives::ops::format_partition(&path, &opts)?;
-                                Ok(format!("Formatted {} as {}", path.display(), opts.fs_type.display_name()))
+                                Ok(format!(
+                                    "Formatted {} as {}",
+                                    path.display(),
+                                    opts.fs_type.display_name()
+                                ))
                             });
                         }
-                        Modal::NewTable { device, confirm_text } => {
+                        Modal::NewTable {
+                            device,
+                            confirm_text,
+                        } => {
                             if !disk_ops::is_confirmed(&confirm_text) {
-                                self.modal = Some(Modal::NewTable { device, confirm_text });
+                                self.modal = Some(Modal::NewTable {
+                                    device,
+                                    confirm_text,
+                                });
                                 return Task::none();
                             }
                             if let Some(mounted) = self.drive_mounted_partition(&device) {
@@ -673,9 +736,15 @@ impl IronKeyApp {
                                 disk_ops::run_new_table(&device)
                             });
                         }
-                        Modal::Wipe { device, confirm_text } => {
+                        Modal::Wipe {
+                            device,
+                            confirm_text,
+                        } => {
                             if !disk_ops::is_confirmed(&confirm_text) {
-                                self.modal = Some(Modal::Wipe { device, confirm_text });
+                                self.modal = Some(Modal::Wipe {
+                                    device,
+                                    confirm_text,
+                                });
                                 return Task::none();
                             }
                             if let Some(mp) = self.mount_of(&device) {
@@ -689,15 +758,28 @@ impl IronKeyApp {
                                 disk_ops::run_wipe(&path, sink)
                             });
                         }
-                        Modal::Clone { source, dest, confirm_text, .. } => {
+                        Modal::Clone {
+                            source,
+                            dest,
+                            confirm_text,
+                            ..
+                        } => {
                             if !disk_ops::is_confirmed(&confirm_text) {
-                                self.modal = Some(Modal::Clone { source, dest, confirm_text, error: None });
+                                self.modal = Some(Modal::Clone {
+                                    source,
+                                    dest,
+                                    confirm_text,
+                                    error: None,
+                                });
                                 return Task::none();
                             }
-                            let src_mp = self.find_partition(&source).and_then(|p| match &p.status {
-                                ironkey_drives::PartitionStatus::Mounted(mp) => Some(mp.clone()),
-                                _ => None,
-                            });
+                            let src_mp =
+                                self.find_partition(&source).and_then(|p| match &p.status {
+                                    ironkey_drives::PartitionStatus::Mounted(mp) => {
+                                        Some(mp.clone())
+                                    }
+                                    _ => None,
+                                });
                             let target = match disk_ops::validate_clone_target(
                                 &source,
                                 &dest,
@@ -705,18 +787,28 @@ impl IronKeyApp {
                             ) {
                                 Ok(t) => t,
                                 Err(e) => {
-                                    self.modal = Some(Modal::Clone { source, dest, confirm_text, error: Some(e) });
+                                    self.modal = Some(Modal::Clone {
+                                        source,
+                                        dest,
+                                        confirm_text,
+                                        error: Some(e),
+                                    });
                                     return Task::none();
                                 }
                             };
                             if let CloneTarget::Device(ref p) = target {
-                                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                                let name = p
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("")
+                                    .to_string();
                                 let in_use = self
                                     .mount_of(&name)
                                     .map(|mp| format!("/dev/{} is mounted at {}", name, mp))
                                     .or_else(|| {
-                                        self.drive_mounted_partition(&name)
-                                            .map(|part| format!("{} on /dev/{} is mounted", part, name))
+                                        self.drive_mounted_partition(&name).map(|part| {
+                                            format!("{} on /dev/{} is mounted", part, name)
+                                        })
                                     });
                                 if let Some(why) = in_use {
                                     self.modal = Some(Modal::Clone {
@@ -729,14 +821,21 @@ impl IronKeyApp {
                                 }
                             }
                             let size = self.find_partition(&source).map_or(0, |p| p.size_bytes);
-                            let label = format!("Cloning /dev/{} → {}", source, target.path().display());
+                            let label =
+                                format!("Cloning /dev/{} → {}", source, target.path().display());
                             return self.start_disk_op(label, true, move |sink| {
                                 disk_ops::run_clone(&source, size, &target, sink)
                             });
                         }
-                        Modal::PasswordReset { action, confirm_text } => {
+                        Modal::PasswordReset {
+                            action,
+                            confirm_text,
+                        } => {
                             if !disk_ops::is_confirmed(&confirm_text) {
-                                self.modal = Some(Modal::PasswordReset { action, confirm_text });
+                                self.modal = Some(Modal::PasswordReset {
+                                    action,
+                                    confirm_text,
+                                });
                                 return Task::none();
                             }
                             return self.run_password_reset(action);
@@ -775,9 +874,7 @@ impl IronKeyApp {
                 self.cancel_inline_edits();
                 self.current_path = path.clone();
                 Task::perform(
-                    async move {
-                        ironkey_browser::listing::list_directory(&path).unwrap_or_default()
-                    },
+                    async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
                     Message::FilesLoaded,
                 )
             }
@@ -808,7 +905,6 @@ impl IronKeyApp {
             }
 
             // ── File operations ────────────────────────────────────────────
-
             Message::FileCopySelected => {
                 if let Some(idx) = self.selected_file {
                     if let Some(entry) = self.files.get(idx) {
@@ -830,7 +926,8 @@ impl IronKeyApp {
             Message::FilePasteSelected => {
                 if let Some((src, op)) = self.clipboard.clone() {
                     let dst = self.current_path.join(
-                        src.file_name().unwrap_or_else(|| std::ffi::OsStr::new("file")),
+                        src.file_name()
+                            .unwrap_or_else(|| std::ffi::OsStr::new("file")),
                     );
                     match op {
                         ClipboardOp::Copy => {
@@ -847,7 +944,9 @@ impl IronKeyApp {
                     }
                     let path = self.current_path.clone();
                     return Task::perform(
-                        async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
+                        async move {
+                            ironkey_browser::listing::list_directory(&path).unwrap_or_default()
+                        },
                         Message::FilesLoaded,
                     );
                 }
@@ -863,7 +962,8 @@ impl IronKeyApp {
                                 let path = self.current_path.clone();
                                 return Task::perform(
                                     async move {
-                                        ironkey_browser::listing::list_directory(&path).unwrap_or_default()
+                                        ironkey_browser::listing::list_directory(&path)
+                                            .unwrap_or_default()
                                     },
                                     Message::FilesLoaded,
                                 );
@@ -895,7 +995,9 @@ impl IronKeyApp {
                     let new_name = self.rename_input.trim().to_string();
                     if !new_name.is_empty() {
                         if let Some(entry) = self.files.get(idx) {
-                            if let Err(e) = ironkey_browser::ops::rename_file(&entry.path, &new_name) {
+                            if let Err(e) =
+                                ironkey_browser::ops::rename_file(&entry.path, &new_name)
+                            {
                                 log::error!("Rename failed: {}", e);
                             }
                         }
@@ -941,9 +1043,7 @@ impl IronKeyApp {
                 self.new_folder_input.clear();
                 let path = self.current_path.clone();
                 Task::perform(
-                    async move {
-                        ironkey_browser::listing::list_directory(&path).unwrap_or_default()
-                    },
+                    async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
                     Message::FilesLoaded,
                 )
             }
@@ -986,7 +1086,6 @@ impl IronKeyApp {
             }
 
             // ── Terminal ───────────────────────────────────────────────────
-
             Message::TerminalInputChanged(s) => {
                 self.terminal_input = s;
                 Task::none()
@@ -1012,7 +1111,6 @@ impl IronKeyApp {
             }
 
             // ── Search ─────────────────────────────────────────────────────
-
             Message::SearchToggle => {
                 self.search_open = !self.search_open;
                 self.search_query.clear();
@@ -1034,13 +1132,13 @@ impl IronKeyApp {
                 let root = self.current_path.clone();
                 Task::perform(
                     async move {
-                        let results =
-                            ironkey_browser::search::search_directory(&root, &opts)
-                                .unwrap_or_default();
+                        let results = ironkey_browser::search::search_directory(&root, &opts)
+                            .unwrap_or_default();
                         results
                             .into_iter()
                             .map(|r| ironkey_browser::listing::FileEntry {
-                                name: r.path
+                                name: r
+                                    .path
                                     .file_name()
                                     .map(|n| n.to_string_lossy().to_string())
                                     .unwrap_or_default(),
@@ -1049,7 +1147,9 @@ impl IronKeyApp {
                                 size: 0,
                                 modified: None,
                                 permissions: String::new(),
-                                extension: r.path.extension()
+                                extension: r
+                                    .path
+                                    .extension()
                                     .map(|e| e.to_string_lossy().to_lowercase()),
                             })
                             .collect::<Vec<_>>()
@@ -1059,7 +1159,6 @@ impl IronKeyApp {
             }
 
             // ── System ─────────────────────────────────────────────────────
-
             Message::ShutdownRequested => {
                 self.modal = Some(Modal::Shutdown);
                 Task::none()
@@ -1071,7 +1170,6 @@ impl IronKeyApp {
             }
 
             // ── Recovery panel ───────────────────────────────────────────────
-
             Message::RecoveryMountChanged(s) => {
                 self.recovery_mount = s;
                 Task::none()
@@ -1122,9 +1220,7 @@ impl IronKeyApp {
                 self.recovery_busy = true;
                 self.recovery_status = "Listing Windows accounts…".to_string();
                 Task::perform(
-                    async move {
-                        ironkey_recovery::list_windows_accounts(&mount).unwrap_or_default()
-                    },
+                    async move { ironkey_recovery::list_windows_accounts(&mount).unwrap_or_default() },
                     Message::RecoveryWinAccountsLoaded,
                 )
             }
@@ -1137,7 +1233,8 @@ impl IronKeyApp {
 
             Message::RecoveryClearWinPassword(username) => {
                 if self.recovery_mount.trim().is_empty() {
-                    self.recovery_status = "Enter the mounted Windows volume path first".to_string();
+                    self.recovery_status =
+                        "Enter the mounted Windows volume path first".to_string();
                     return Task::none();
                 }
                 self.modal = Some(Modal::PasswordReset {
@@ -1160,7 +1257,10 @@ impl IronKeyApp {
                     Some(self.recovery_password.clone())
                 };
                 self.modal = Some(Modal::PasswordReset {
-                    action: PwResetAction::ResetLinux { username, new_password },
+                    action: PwResetAction::ResetLinux {
+                        username,
+                        new_password,
+                    },
                     confirm_text: String::new(),
                 });
                 Task::none()
@@ -1264,65 +1364,85 @@ impl IronKeyApp {
     pub fn subscription(&self) -> Subscription<Message> {
         use iced::keyboard::{self, key};
 
-        let tick = iced::time::every(std::time::Duration::from_secs(2))
-            .map(|_| Message::Tick);
+        let tick = iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::Tick);
 
-        let keys = keyboard::listen().map(|event| {
-            use keyboard::Event;
-            match event {
-                Event::KeyPressed { key, modifiers, .. } => {
-                    use key::Named;
-                    match key.as_ref() {
-                        // Tab cycles panels
-                        keyboard::Key::Named(Named::Tab) => {
-                            if modifiers.shift() {
-                                // Shift+Tab: reverse cycle (same behaviour for 3 panels)
+        let keys = keyboard::listen()
+            .map(|event| {
+                use keyboard::Event;
+                match event {
+                    Event::KeyPressed { key, modifiers, .. } => {
+                        use key::Named;
+                        match key.as_ref() {
+                            // Tab cycles panels
+                            keyboard::Key::Named(Named::Tab) => {
+                                if modifiers.shift() {
+                                    // Shift+Tab: reverse cycle (same behaviour for 3 panels)
+                                    return Some(Message::FocusNext);
+                                }
                                 return Some(Message::FocusNext);
                             }
-                            return Some(Message::FocusNext);
-                        }
-                        // F5 — refresh
-                        keyboard::Key::Named(Named::F5) => return Some(Message::Refresh),
-                        // F2 — rename
-                        keyboard::Key::Named(Named::F2) => return Some(Message::FileRenameStart),
-                        // Delete — delete file
-                        keyboard::Key::Named(Named::Delete) => {
-                            return Some(Message::FileDeleteSelected)
-                        }
-                        // Escape — cancel modal / inline edit
-                        keyboard::Key::Named(Named::Escape) => {
-                            return Some(Message::ModalCancel)
-                        }
-                        // Character shortcuts with modifiers
-                        keyboard::Key::Character(c) => {
-                            if modifiers.control() {
-                                if c == "1" { return Some(Message::FocusPane(PaneKind::Drives)); }
-                                if c == "2" { return Some(Message::FocusPane(PaneKind::Browser)); }
-                                if c == "3" { return Some(Message::FocusPane(PaneKind::Terminal)); }
-                                if c == "4" { return Some(Message::FocusPane(PaneKind::Recovery)); }
-                                if c == "q" || c == "Q" { return Some(Message::ShutdownRequested); }
-                                // Ctrl+R: reboot (lowercase only — shift+r produces 'R' but with
-                                // shift modifier; we intentionally treat both uniformly)
-                                if c == "r" || c == "R" {
-                                    return Some(Message::RebootRequested);
-                                }
-                                if c == "f" || c == "F" {
-                                    return Some(Message::SearchToggle);
-                                }
-                                if c == "d" || c == "D" { return Some(Message::UnmountSelected); }
-                                if c == "c" || c == "C" { return Some(Message::FileCopySelected); }
-                                if c == "x" || c == "X" { return Some(Message::FileCutSelected); }
-                                if c == "v" || c == "V" { return Some(Message::FilePasteSelected); }
+                            // F5 — refresh
+                            keyboard::Key::Named(Named::F5) => return Some(Message::Refresh),
+                            // F2 — rename
+                            keyboard::Key::Named(Named::F2) => {
+                                return Some(Message::FileRenameStart)
                             }
+                            // Delete — delete file
+                            keyboard::Key::Named(Named::Delete) => {
+                                return Some(Message::FileDeleteSelected)
+                            }
+                            // Escape — cancel modal / inline edit
+                            keyboard::Key::Named(Named::Escape) => {
+                                return Some(Message::ModalCancel)
+                            }
+                            // Character shortcuts with modifiers
+                            keyboard::Key::Character(c) => {
+                                if modifiers.control() {
+                                    if c == "1" {
+                                        return Some(Message::FocusPane(PaneKind::Drives));
+                                    }
+                                    if c == "2" {
+                                        return Some(Message::FocusPane(PaneKind::Browser));
+                                    }
+                                    if c == "3" {
+                                        return Some(Message::FocusPane(PaneKind::Terminal));
+                                    }
+                                    if c == "4" {
+                                        return Some(Message::FocusPane(PaneKind::Recovery));
+                                    }
+                                    if c == "q" || c == "Q" {
+                                        return Some(Message::ShutdownRequested);
+                                    }
+                                    // Ctrl+R: reboot (lowercase only — shift+r produces 'R' but with
+                                    // shift modifier; we intentionally treat both uniformly)
+                                    if c == "r" || c == "R" {
+                                        return Some(Message::RebootRequested);
+                                    }
+                                    if c == "f" || c == "F" {
+                                        return Some(Message::SearchToggle);
+                                    }
+                                    if c == "d" || c == "D" {
+                                        return Some(Message::UnmountSelected);
+                                    }
+                                    if c == "c" || c == "C" {
+                                        return Some(Message::FileCopySelected);
+                                    }
+                                    if c == "x" || c == "X" {
+                                        return Some(Message::FileCutSelected);
+                                    }
+                                    if c == "v" || c == "V" {
+                                        return Some(Message::FilePasteSelected);
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
+                        None
                     }
-                    None
+                    _ => None,
                 }
-                _ => None,
-            }
-        })
-        .filter_map(|x| x);
+            })
+            .filter_map(|x| x);
 
         Subscription::batch([tick, keys])
     }
@@ -1378,13 +1498,9 @@ impl IronKeyApp {
         .align_y(iced::Center);
 
         container(
-            row![
-                logo,
-                Space::new().width(Length::Fill),
-                right,
-            ]
-            .align_y(iced::Center)
-            .padding(8),
+            row![logo, Space::new().width(Length::Fill), right,]
+                .align_y(iced::Center)
+                .padding(8),
         )
         .style(theme::header_style)
         .width(Length::Fill)
@@ -1440,7 +1556,9 @@ impl IronKeyApp {
             .size(11)
             .color(if self.disk_busy {
                 theme::ACCENT_WARNING
-            } else if self.disk_status.starts_with("Error") || self.disk_status.starts_with("Refusing") {
+            } else if self.disk_status.starts_with("Error")
+                || self.disk_status.starts_with("Refusing")
+            {
                 theme::ACCENT_DANGER
             } else {
                 theme::ACCENT_SUCCESS
@@ -1478,9 +1596,13 @@ impl IronKeyApp {
     fn view_status_actions(&self) -> Element<'_, Message> {
         let has_selection = self.selected_partition.is_some();
         let idle = has_selection && !self.disk_busy;
-        let is_mounted = self.selected_partition.as_ref()
+        let is_mounted = self
+            .selected_partition
+            .as_ref()
             .and_then(|d| self.find_partition(d))
-            .map_or(false, |p| matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_)));
+            .map_or(false, |p| {
+                matches!(p.status, ironkey_drives::PartitionStatus::Mounted(_))
+            });
 
         fn btn<'a>(label: &'static str, msg: Message, enabled: bool) -> Element<'a, Message> {
             let b = button(text(label).size(12));
@@ -1490,13 +1612,21 @@ impl IronKeyApp {
         }
 
         row![
-            btn("MOUNT",     Message::MountSelected,   has_selection && !is_mounted),
-            btn("UNMOUNT",   Message::UnmountSelected,  has_selection && is_mounted),
-            btn("FORMAT",    Message::FormatSelected,   idle && !is_mounted),
-            btn("CLONE",     Message::CloneSelected,    idle),
-            btn("WIPE",      Message::WipeSelected,     idle && !is_mounted),
+            btn(
+                "MOUNT",
+                Message::MountSelected,
+                has_selection && !is_mounted
+            ),
+            btn(
+                "UNMOUNT",
+                Message::UnmountSelected,
+                has_selection && is_mounted
+            ),
+            btn("FORMAT", Message::FormatSelected, idle && !is_mounted),
+            btn("CLONE", Message::CloneSelected, idle),
+            btn("WIPE", Message::WipeSelected, idle && !is_mounted),
             btn("NEW TABLE", Message::NewTableSelected, idle),
-            btn("INFO",      Message::InfoSelected,     has_selection),
+            btn("INFO", Message::InfoSelected, has_selection),
         ]
         .spacing(4)
         .into()
@@ -1508,51 +1638,49 @@ impl IronKeyApp {
 
     fn view_modal<'a>(&'a self, modal: &'a Modal) -> Element<'a, Message> {
         match modal {
-            Modal::Format { device, confirm_text, fs_type: _ } => {
-                crate::modals::format::view(device, confirm_text)
-            }
+            Modal::Format {
+                device,
+                confirm_text,
+                fs_type: _,
+            } => crate::modals::format::view(device, confirm_text),
             Modal::Passphrase { device, passphrase } => {
                 crate::modals::passphrase::view(device, passphrase)
             }
-            Modal::Confirm { title, message } => {
-                crate::modals::confirm::view(title, message)
-            }
-            Modal::Progress { operation, progress, speed_bps, eta_secs } => {
+            Modal::Confirm { title, message } => crate::modals::confirm::view(title, message),
+            Modal::Progress {
+                operation,
+                progress,
+                speed_bps,
+                eta_secs,
+            } => {
                 crate::widgets::progress_overlay::view(operation, *progress, *speed_bps, *eta_secs)
             }
-            Modal::Info { part, smart } => {
-                crate::modals::info::view(part, smart)
-            }
-            Modal::FileViewer { path, content } => {
-                crate::modals::file_viewer::view(path, content)
-            }
-            Modal::Properties { entry } => {
-                crate::modals::properties::view(entry)
-            }
-            Modal::Shutdown => {
-                crate::modals::confirm::view(
-                    "⏻ Shutdown",
-                    "Power off the system? All unsaved data will be lost.",
-                )
-            }
-            Modal::Reboot => {
-                crate::modals::confirm::view(
-                    "↺ Reboot",
-                    "Reboot the system?",
-                )
-            }
-            Modal::NewTable { device, confirm_text } => {
-                new_table_modal_view(device, confirm_text)
-            }
-            Modal::Wipe { device, confirm_text } => {
-                crate::modals::wipe::view(device, confirm_text)
-            }
-            Modal::Clone { source, dest, confirm_text, error } => {
-                crate::modals::clone::view(source, dest, confirm_text, error.as_deref())
-            }
-            Modal::PasswordReset { action, confirm_text } => {
-                crate::modals::pwreset::view(action, &self.recovery_mount, confirm_text)
-            }
+            Modal::Info { part, smart } => crate::modals::info::view(part, smart),
+            Modal::FileViewer { path, content } => crate::modals::file_viewer::view(path, content),
+            Modal::Properties { entry } => crate::modals::properties::view(entry),
+            Modal::Shutdown => crate::modals::confirm::view(
+                "⏻ Shutdown",
+                "Power off the system? All unsaved data will be lost.",
+            ),
+            Modal::Reboot => crate::modals::confirm::view("↺ Reboot", "Reboot the system?"),
+            Modal::NewTable {
+                device,
+                confirm_text,
+            } => new_table_modal_view(device, confirm_text),
+            Modal::Wipe {
+                device,
+                confirm_text,
+            } => crate::modals::wipe::view(device, confirm_text),
+            Modal::Clone {
+                source,
+                dest,
+                confirm_text,
+                error,
+            } => crate::modals::clone::view(source, dest, confirm_text, error.as_deref()),
+            Modal::PasswordReset {
+                action,
+                confirm_text,
+            } => crate::modals::pwreset::view(action, &self.recovery_mount, confirm_text),
         }
     }
 
@@ -1633,7 +1761,10 @@ impl IronKeyApp {
                     Message::RecoveryOpFinished,
                 )
             }
-            PwResetAction::ResetLinux { username, new_password } => {
+            PwResetAction::ResetLinux {
+                username,
+                new_password,
+            } => {
                 self.recovery_status = format!("Resetting Linux password for {}…", username);
                 Task::perform(
                     async move {
@@ -1672,7 +1803,7 @@ impl IronKeyApp {
 // ──────────────────────────────────────────────────────────────────────────────
 
 fn new_table_modal_view<'a>(device: &'a str, confirm_text: &'a str) -> Element<'a, Message> {
-    use iced::widget::{column, container, row, text, text_input, button, Space};
+    use iced::widget::{button, column, container, row, text, text_input, Space};
     let title = text(format!("NEW PARTITION TABLE: /dev/{}", device))
         .size(18)
         .color(theme::ACCENT_DANGER);
@@ -1690,25 +1821,44 @@ fn new_table_modal_view<'a>(device: &'a str, confirm_text: &'a str) -> Element<'
         .width(Length::Fill);
     let can = confirm_text == "CONFIRM";
     let ok = if can {
-        button(text("CREATE GPT TABLE").size(14).color(theme::ACCENT_DANGER))
-            .on_press(Message::ModalConfirm)
-            .padding([8, 16])
+        button(
+            text("CREATE GPT TABLE")
+                .size(14)
+                .color(theme::ACCENT_DANGER),
+        )
+        .on_press(Message::ModalConfirm)
+        .padding([8, 16])
     } else {
-        button(text("CREATE GPT TABLE").size(14).color(theme::TEXT_SECONDARY)).padding([8, 16])
+        button(
+            text("CREATE GPT TABLE")
+                .size(14)
+                .color(theme::TEXT_SECONDARY),
+        )
+        .padding([8, 16])
     };
     let cancel = button(text("CANCEL").size(14))
         .on_press(Message::ModalCancel)
         .padding([8, 16]);
     let inner = column![
-        title, Space::new().height(12), warning, Space::new().height(12),
-        input, Space::new().height(12),
+        title,
+        Space::new().height(12),
+        warning,
+        Space::new().height(12),
+        input,
+        Space::new().height(12),
         row![cancel, Space::new().width(8), ok],
     ]
-    .spacing(4).padding(32).width(560);
+    .spacing(4)
+    .padding(32)
+    .width(560);
     container(inner)
         .style(|_| iced::widget::container::Style {
             background: Some(theme::BG_ELEVATED.into()),
-            border: iced::Border { color: theme::ACCENT_DANGER, width: 2.0, radius: 8.0.into() },
+            border: iced::Border {
+                color: theme::ACCENT_DANGER,
+                width: 2.0,
+                radius: 8.0.into(),
+            },
             ..Default::default()
         })
         .into()
@@ -1719,31 +1869,77 @@ fn new_table_modal_view<'a>(device: &'a str, confirm_text: &'a str) -> Element<'
 // ──────────────────────────────────────────────────────────────────────────────
 
 impl IronKeyApp {
-    pub fn drives(&self) -> &[DriveInfo] { &self.drives }
-    pub fn expanded_drives(&self) -> &std::collections::HashSet<usize> { &self.expanded_drives }
-    pub fn selected_partition(&self) -> Option<&str> { self.selected_partition.as_deref() }
-    pub fn current_path(&self) -> &std::path::Path { &self.current_path }
-    pub fn files(&self) -> &[FileEntry] { &self.files }
-    pub fn selected_file(&self) -> Option<usize> { self.selected_file }
-    pub fn search_open(&self) -> bool { self.search_open }
-    pub fn search_query(&self) -> &str { &self.search_query }
-    pub fn terminal_state(&self) -> &TerminalState { &self.terminal_state }
-    pub fn terminal_input(&self) -> &str { &self.terminal_input }
-    pub fn clipboard(&self) -> Option<&(std::path::PathBuf, ClipboardOp)> { self.clipboard.as_ref() }
-    pub fn rename_index(&self) -> Option<usize> { self.rename_index }
-    pub fn rename_input(&self) -> &str { &self.rename_input }
-    pub fn new_folder_active(&self) -> bool { self.new_folder_active }
-    pub fn new_folder_input(&self) -> &str { &self.new_folder_input }
-    pub fn focused_pane(&self) -> PaneKind { self.focused_pane }
+    pub fn drives(&self) -> &[DriveInfo] {
+        &self.drives
+    }
+    pub fn expanded_drives(&self) -> &std::collections::HashSet<usize> {
+        &self.expanded_drives
+    }
+    pub fn selected_partition(&self) -> Option<&str> {
+        self.selected_partition.as_deref()
+    }
+    pub fn current_path(&self) -> &std::path::Path {
+        &self.current_path
+    }
+    pub fn files(&self) -> &[FileEntry] {
+        &self.files
+    }
+    pub fn selected_file(&self) -> Option<usize> {
+        self.selected_file
+    }
+    pub fn search_open(&self) -> bool {
+        self.search_open
+    }
+    pub fn search_query(&self) -> &str {
+        &self.search_query
+    }
+    pub fn terminal_state(&self) -> &TerminalState {
+        &self.terminal_state
+    }
+    pub fn terminal_input(&self) -> &str {
+        &self.terminal_input
+    }
+    pub fn clipboard(&self) -> Option<&(std::path::PathBuf, ClipboardOp)> {
+        self.clipboard.as_ref()
+    }
+    pub fn rename_index(&self) -> Option<usize> {
+        self.rename_index
+    }
+    pub fn rename_input(&self) -> &str {
+        &self.rename_input
+    }
+    pub fn new_folder_active(&self) -> bool {
+        self.new_folder_active
+    }
+    pub fn new_folder_input(&self) -> &str {
+        &self.new_folder_input
+    }
+    pub fn focused_pane(&self) -> PaneKind {
+        self.focused_pane
+    }
 
     // Recovery panel accessors
-    pub fn recovery_mount(&self) -> &str { &self.recovery_mount }
-    pub fn recovery_dest(&self) -> &str { &self.recovery_dest }
-    pub fn recovery_username(&self) -> &str { &self.recovery_username }
-    pub fn recovery_password(&self) -> &str { &self.recovery_password }
-    pub fn recovery_status(&self) -> &str { &self.recovery_status }
-    pub fn recovery_busy(&self) -> bool { self.recovery_busy }
-    pub fn recovery_os_list(&self) -> &[ironkey_recovery::DetectedOs] { &self.recovery_os_list }
+    pub fn recovery_mount(&self) -> &str {
+        &self.recovery_mount
+    }
+    pub fn recovery_dest(&self) -> &str {
+        &self.recovery_dest
+    }
+    pub fn recovery_username(&self) -> &str {
+        &self.recovery_username
+    }
+    pub fn recovery_password(&self) -> &str {
+        &self.recovery_password
+    }
+    pub fn recovery_status(&self) -> &str {
+        &self.recovery_status
+    }
+    pub fn recovery_busy(&self) -> bool {
+        self.recovery_busy
+    }
+    pub fn recovery_os_list(&self) -> &[ironkey_recovery::DetectedOs] {
+        &self.recovery_os_list
+    }
     pub fn recovery_win_accounts(&self) -> &[ironkey_recovery::WindowsAccount] {
         &self.recovery_win_accounts
     }
@@ -1793,7 +1989,8 @@ pub(crate) fn drive_name_from_partition(dev: &str) -> String {
         }
     }
     // SATA/IDE: strip trailing digits
-    dev.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+    dev.trim_end_matches(|c: char| c.is_ascii_digit())
+        .to_string()
 }
 
 /// Run `f` with the filesystem at `mount` writable.
@@ -1817,7 +2014,12 @@ fn with_writable_mount<T>(
             .args(["-o", &format!("remount,{mode}")])
             .arg(mount)
             .status()?;
-        anyhow::ensure!(st.success(), "could not remount {} {}", mount.display(), mode);
+        anyhow::ensure!(
+            st.success(),
+            "could not remount {} {}",
+            mount.display(),
+            mode
+        );
         Ok(())
     };
     if read_only {

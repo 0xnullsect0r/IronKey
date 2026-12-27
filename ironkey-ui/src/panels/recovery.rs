@@ -9,7 +9,9 @@ use crate::app::{IronKeyApp, Message};
 use crate::theme;
 
 pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
-    let title = text("RECOVERY TOOLING").size(11).color(theme::TEXT_SECONDARY);
+    let title = text("RECOVERY TOOLING")
+        .size(11)
+        .color(theme::TEXT_SECONDARY);
 
     let mut items: Vec<Element<Message>> = vec![title.into(), Space::new().height(6).into()];
 
@@ -55,7 +57,11 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
 
     // ── Boot an installed OS ──────────────────────────────────────────────
     items.push(section_header("BOOT AN INSTALLED OS"));
-    items.push(action_button("DETECT INSTALLED OS", Message::RecoveryDetectOs, !app.recovery_busy()));
+    items.push(action_button(
+        "DETECT INSTALLED OS",
+        Message::RecoveryDetectOs,
+        !app.recovery_busy(),
+    ));
     for (idx, os) in app.recovery_os_list().iter().enumerate() {
         let kindstr = match os.kind {
             OsKind::Linux => "Linux",
@@ -67,7 +73,10 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
         let can_boot = os.kind.kexec_capable() && !app.recovery_busy();
         items.push(
             row![
-                text(line).size(12).color(theme::TEXT_PRIMARY).width(Length::Fill),
+                text(line)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY)
+                    .width(Length::Fill),
                 action_button_small("BOOT", Message::RecoveryBootOs(idx), can_boot),
             ]
             .spacing(6)
@@ -102,8 +111,16 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
     ));
     items.push(
         row![
-            action_button("LIST WINDOWS ACCOUNTS", Message::RecoveryListWinAccounts, !app.recovery_busy()),
-            action_button("RESET LINUX PW", Message::RecoveryResetLinuxPassword, !app.recovery_busy()),
+            action_button(
+                "LIST WINDOWS ACCOUNTS",
+                Message::RecoveryListWinAccounts,
+                !app.recovery_busy()
+            ),
+            action_button(
+                "RESET LINUX PW",
+                Message::RecoveryResetLinuxPassword,
+                !app.recovery_busy()
+            ),
         ]
         .spacing(6)
         .into(),
@@ -114,7 +131,10 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
         let uname = acct.username.clone();
         items.push(
             row![
-                text(line).size(12).color(theme::TEXT_PRIMARY).width(Length::Fill),
+                text(line)
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY)
+                    .width(Length::Fill),
                 action_button_small(
                     "CLEAR PW",
                     Message::RecoveryClearWinPassword(uname),
@@ -139,16 +159,32 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
     let can_carve = app.selected_partition().is_some() && !app.recovery_busy();
     items.push(
         row![
-            action_button("DDRESCUE IMAGE", Message::RecoveryCarve(CarveTool::Ddrescue), can_carve),
-            action_button("PHOTOREC", Message::RecoveryCarve(CarveTool::Photorec), can_carve),
+            action_button(
+                "DDRESCUE IMAGE",
+                Message::RecoveryCarve(CarveTool::Ddrescue),
+                can_carve
+            ),
+            action_button(
+                "PHOTOREC",
+                Message::RecoveryCarve(CarveTool::Photorec),
+                can_carve
+            ),
         ]
         .spacing(6)
         .into(),
     );
     items.push(
         row![
-            action_button("FOREMOST", Message::RecoveryCarve(CarveTool::Foremost), can_carve),
-            action_button("TESTDISK SCAN", Message::RecoveryCarve(CarveTool::Testdisk), can_carve),
+            action_button(
+                "FOREMOST",
+                Message::RecoveryCarve(CarveTool::Foremost),
+                can_carve
+            ),
+            action_button(
+                "TESTDISK SCAN",
+                Message::RecoveryCarve(CarveTool::Testdisk),
+                can_carve
+            ),
         ]
         .spacing(6)
         .into(),
@@ -163,7 +199,11 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
             .color(theme::TEXT_SECONDARY)
             .into(),
     );
-    items.push(action_button("EXTRACT ALL", Message::RecoveryExtract, !app.recovery_busy()));
+    items.push(action_button(
+        "EXTRACT ALL",
+        Message::RecoveryExtract,
+        !app.recovery_busy(),
+    ));
     items.push(Space::new().height(8).into());
 
     // ── Audit log ─────────────────────────────────────────────────────────
@@ -174,10 +214,14 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
             .color(theme::TEXT_SECONDARY)
             .into(),
     );
-    items.push(action_button("EXPORT AUDIT LOG", Message::RecoveryExportAudit, !app.recovery_busy()));
+    items.push(action_button(
+        "EXPORT AUDIT LOG",
+        Message::RecoveryExportAudit,
+        !app.recovery_busy(),
+    ));
 
-    let scroll = scrollable(column(items).spacing(4).padding(8).width(Length::Fill))
-        .height(Length::Fill);
+    let scroll =
+        scrollable(column(items).spacing(4).padding(8).width(Length::Fill)).height(Length::Fill);
 
     container(scroll)
         .style(theme::panel_style)
@@ -213,10 +257,14 @@ fn labeled_input<'a>(
 
 fn action_button<'a>(label: &'a str, msg: Message, enabled: bool) -> Element<'a, Message> {
     let b = button(text(label).size(12));
-    if enabled { b.on_press(msg) } else { b }.padding([4, 10]).into()
+    if enabled { b.on_press(msg) } else { b }
+        .padding([4, 10])
+        .into()
 }
 
 fn action_button_small<'a>(label: &'a str, msg: Message, enabled: bool) -> Element<'a, Message> {
     let b = button(text(label).size(11));
-    if enabled { b.on_press(msg) } else { b }.padding([2, 8]).into()
+    if enabled { b.on_press(msg) } else { b }
+        .padding([2, 8])
+        .into()
 }

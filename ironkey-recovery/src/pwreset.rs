@@ -67,9 +67,8 @@ pub fn backup_file(original: &Path) -> Result<PathBuf> {
         dest = backup_path_for(original, &format!("{stamp}-{n}"));
         n += 1;
     }
-    let bytes = std::fs::copy(original, &dest).with_context(|| {
-        format!("Backing up {} -> {}", original.display(), dest.display())
-    })?;
+    let bytes = std::fs::copy(original, &dest)
+        .with_context(|| format!("Backing up {} -> {}", original.display(), dest.display()))?;
     let sha256 = crate::evidence::hash_file(&dest)
         .map(|h| h.sha256)
         .unwrap_or_default();
@@ -156,8 +155,8 @@ pub fn parse_chntpw_userlist(output: &str) -> Vec<WindowsAccount> {
             continue;
         }
         let admin = cols[3].to_ascii_uppercase().contains("ADMIN");
-        let locked_or_disabled =
-            cols[4].to_ascii_lowercase().contains("lock") || cols[4].to_ascii_lowercase().contains("dis");
+        let locked_or_disabled = cols[4].to_ascii_lowercase().contains("lock")
+            || cols[4].to_ascii_lowercase().contains("dis");
         accounts.push(WindowsAccount {
             rid: rid.to_string(),
             username,
@@ -238,7 +237,10 @@ pub fn clear_windows_password_with_backup(
     use std::process::{Command, Stdio};
 
     let sam = find_sam_hive(windows_mount).with_context(|| {
-        format!("Could not find a SAM hive under {}", windows_mount.display())
+        format!(
+            "Could not find a SAM hive under {}",
+            windows_mount.display()
+        )
     })?;
 
     let mut outcome = PasswordResetOutcome::default();
@@ -370,7 +372,13 @@ pub fn reset_linux_password_with_backup(
                 backups: vec![backup_file(&shadow)?],
             };
             let result = chroot_chpasswd(linux_root_mount, username, password);
-            audit_linux_reset(linux_root_mount, username, "chpasswd", result.is_ok(), &outcome);
+            audit_linux_reset(
+                linux_root_mount,
+                username,
+                "chpasswd",
+                result.is_ok(),
+                &outcome,
+            );
             result.map(|_| outcome)
         }
         None => blank_shadow_password(linux_root_mount, username),
@@ -379,7 +387,10 @@ pub fn reset_linux_password_with_backup(
 
 /// Blank `username`'s password in `<mount>/etc/shadow`, after backing the file
 /// up. Pure filesystem operation (no external tools).
-pub fn blank_shadow_password(linux_root_mount: &Path, username: &str) -> Result<PasswordResetOutcome> {
+pub fn blank_shadow_password(
+    linux_root_mount: &Path,
+    username: &str,
+) -> Result<PasswordResetOutcome> {
     let shadow = linux_root_mount.join("etc").join("shadow");
     let contents = std::fs::read_to_string(&shadow)
         .with_context(|| format!("Reading {}", shadow.display()))?;
@@ -388,9 +399,15 @@ pub fn blank_shadow_password(linux_root_mount: &Path, username: &str) -> Result<
     let outcome = PasswordResetOutcome {
         backups: vec![backup_file(&shadow)?],
     };
-    let result = std::fs::write(&shadow, updated)
-        .with_context(|| format!("Writing {}", shadow.display()));
-    audit_linux_reset(linux_root_mount, username, "shadow_blank", result.is_ok(), &outcome);
+    let result =
+        std::fs::write(&shadow, updated).with_context(|| format!("Writing {}", shadow.display()));
+    audit_linux_reset(
+        linux_root_mount,
+        username,
+        "shadow_blank",
+        result.is_ok(),
+        &outcome,
+    );
     result?;
     log::info!("Blanked Linux password for '{}' via /etc/shadow", username);
     Ok(outcome)
@@ -452,7 +469,10 @@ fn chroot_chpasswd(linux_root_mount: &Path, username: &str, password: &str) -> R
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    log::info!("Reset Linux password for '{}' via chroot chpasswd", username);
+    log::info!(
+        "Reset Linux password for '{}' via chroot chpasswd",
+        username
+    );
     Ok(())
 }
 
@@ -534,7 +554,10 @@ chntpw version 1.00
     #[test]
     fn backup_path_format() {
         let p = backup_path_for(Path::new("/mnt/etc/shadow"), "20261225T120000Z");
-        assert_eq!(p, PathBuf::from("/mnt/etc/shadow.ironkey-backup-20261225T120000Z"));
+        assert_eq!(
+            p,
+            PathBuf::from("/mnt/etc/shadow.ironkey-backup-20261225T120000Z")
+        );
     }
 
     #[test]
@@ -553,7 +576,9 @@ chntpw version 1.00
             .to_string_lossy()
             .starts_with("shadow.ironkey-backup-"));
         assert_eq!(std::fs::read_to_string(backup).unwrap(), original);
-        assert!(std::fs::read_to_string(&shadow).unwrap().contains("ari::19000"));
+        assert!(std::fs::read_to_string(&shadow)
+            .unwrap()
+            .contains("ari::19000"));
 
         // A second backup in the same second must not overwrite the first.
         let second = backup_file(&shadow).unwrap();

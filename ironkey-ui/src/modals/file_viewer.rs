@@ -1,10 +1,10 @@
 //! File content viewer modal (text, hex dump).
 
-use iced::{Element, Font, Length};
-use iced::widget::{button, column, container, row, scrollable, text, Space};
-use ironkey_browser::viewer::{ViewedContent, ViewMode};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, scrollable, text, Space};
+use iced::{Element, Font, Length};
+use ironkey_browser::viewer::{ViewMode, ViewedContent};
 
 pub fn view<'a>(path: &'a std::path::Path, content: &'a ViewedContent) -> Element<'a, Message> {
     let file_name = path
@@ -24,7 +24,11 @@ pub fn view<'a>(path: &'a std::path::Path, content: &'a ViewedContent) -> Elemen
             ViewMode::Text => "TEXT",
             ViewMode::Hex | ViewMode::Binary => "HEX",
         },
-        if content.truncated { "  (truncated — first 512 KiB shown)" } else { "" },
+        if content.truncated {
+            "  (truncated — first 512 KiB shown)"
+        } else {
+            ""
+        },
     ))
     .size(11)
     .color(theme::TEXT_SECONDARY);
@@ -57,9 +61,7 @@ pub fn view<'a>(path: &'a std::path::Path, content: &'a ViewedContent) -> Elemen
                     while hex_parts.len() < 16 {
                         hex_parts.push("  ".to_string());
                     }
-                    let hex_str = hex_parts[..8].join(" ")
-                        + "  "
-                        + &hex_parts[8..].join(" ");
+                    let hex_str = hex_parts[..8].join(" ") + "  " + &hex_parts[8..].join(" ");
 
                     let hex = text(hex_str)
                         .size(11)

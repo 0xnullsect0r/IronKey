@@ -8,8 +8,7 @@
 //! written into the destination.
 
 use crate::evidence::{
-    copy_and_hash, write_md5_manifest, write_sha256_manifest, Hashes, MANIFEST_MD5,
-    MANIFEST_SHA256,
+    copy_and_hash, write_md5_manifest, write_sha256_manifest, Hashes, MANIFEST_MD5, MANIFEST_SHA256,
 };
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -265,7 +264,10 @@ mod tests {
 
         // Files really landed in the right relative locations.
         assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"hello");
-        assert_eq!(std::fs::read(dst.join("nested/deep/b.bin")).unwrap().len(), 1000);
+        assert_eq!(
+            std::fs::read(dst.join("nested/deep/b.bin")).unwrap().len(),
+            1000
+        );
 
         std::fs::remove_dir_all(&src).ok();
         std::fs::remove_dir_all(&dst).ok();
@@ -288,9 +290,11 @@ mod tests {
         ));
         let md5 = std::fs::read_to_string(&report.md5_manifest_path).unwrap();
         assert!(md5.contains("900150983cd24fb0d6963f7d28e17f72  abc.txt"));
-        assert!(crate::evidence::verify_sha256_manifest(&dst, &report.manifest_path)
-            .unwrap()
-            .is_empty());
+        assert!(
+            crate::evidence::verify_sha256_manifest(&dst, &report.manifest_path)
+                .unwrap()
+                .is_empty()
+        );
         std::fs::remove_dir_all(&src).ok();
         std::fs::remove_dir_all(&dst).ok();
     }

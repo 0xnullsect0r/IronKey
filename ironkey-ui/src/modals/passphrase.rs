@@ -1,9 +1,9 @@
 //! Passphrase entry modal for LUKS / BitLocker volumes.
 
-use iced::{Element, Length};
-use iced::widget::{button, column, container, row, text, text_input, Space};
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, text, text_input, Space};
+use iced::{Element, Length};
 
 pub fn view<'a>(device: &'a str, passphrase: &'a str) -> Element<'a, Message> {
     let title = text(format!("UNLOCK /dev/{}", device))

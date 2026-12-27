@@ -1,11 +1,11 @@
 //! File properties modal.
 
-use iced::{Element, Font, Length};
-use iced::widget::{button, column, container, row, text, Space};
-use ironkey_browser::listing::{FileEntry, FileKind};
-use ironkey_drives::format_size;
 use crate::app::Message;
 use crate::theme;
+use iced::widget::{button, column, container, row, text, Space};
+use iced::{Element, Font, Length};
+use ironkey_browser::listing::{FileEntry, FileKind};
+use ironkey_drives::format_size;
 
 pub fn view<'a>(entry: &FileEntry) -> Element<'a, Message> {
     let kind_str = match entry.kind {
