@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-27. Current release: **v1.1.7**.
+Last updated 2026-12-27. Current release: **v1.1.8**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.7** is Latest (verified below). The older release details that
+- **Release v1.1.8** is Latest (verified below). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -54,7 +54,16 @@ a `.sha256` file (about 12 min).
 | Extract all files | yes | QEMU, v1.1.4: 3 files plus MD5/SHA-256 manifests |
 | Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
-| Windows password reset | yes (chntpw) | unit tests only; needs a real Windows SAM hive |
+| Windows password reset | yes (chntpw) | QEMU, v1.1.8, on a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+
+## Verification of v1.1.8 (2026-12-27)
+
+- CI green; release v1.1.8 `sha256sum -c` OK; Windows password reset verified
+  as in the table above (v1.1.7 cleared the password but wrongly reported an error,
+  because chntpw exits 2 on success).
+- To reproduce: download `SAM.xz`/`SYSTEM.xz` from
+  `github.com/mkorman90/regipy/tree/master/regipy_tests/data`, put them in
+  `Windows/System32/config/`, `mkfs.ext4 -d` that tree into an image, attach it.
 
 ## Verification of v1.1.7 (2026-12-27)
 
@@ -140,8 +149,8 @@ a `.sha256` file (about 12 min).
 
 ## Known gaps / next
 
-- Windows password reset has unit tests only. It hasn't been tried on a real SAM hive
-  (that needs a Windows disk image).
+- Windows reset was tested on real hives on an ext4 test volume, not on an NTFS
+  volume from a real install (ntfs-3g read-write is the remaining variable).
 - kexec reads the boot config from the root volume only. A separate `/boot`
   partition isn't searched, so the root=UUID fallback is used.
 - On a Secure Boot machine IronKey itself won't start (GRUB is unsigned), so the
