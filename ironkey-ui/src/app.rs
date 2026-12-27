@@ -394,12 +394,9 @@ impl IronKeyApp {
 
                 // Poll PTY output
                 if let Some(ref mut pty) = self.pty_session {
-                    let mut buf = [0u8; 4096];
-                    if let Ok(n) = pty.read_output(&mut buf) {
-                        if n > 0 {
-                            let data = buf[..n].to_vec();
-                            self.terminal_state.feed(&data);
-                        }
+                    let data = pty.read_output();
+                    if !data.is_empty() {
+                        self.terminal_state.feed(&data);
                     }
                 }
 

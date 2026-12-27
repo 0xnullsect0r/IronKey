@@ -24,7 +24,9 @@ struct LinuxPty {
     master: Box<dyn portable_pty::MasterPty + Send>,
     _child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
-    reader: Box<dyn std::io::Read + Send>,
+    /// Output chunks from a background reader thread. The PTY reader blocks,
+    /// so it must never be read on the UI thread (that froze the GUI).
+    output: std::sync::mpsc::Receiver<Vec<u8>>,
 }
 
 /// Options for spawning a PTY session.
@@ -87,6 +89,7 @@ impl PtySession {
     #[cfg(target_os = "linux")]
     fn spawn_linux(opts: PtyOptions) -> Result<Self> {
         use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        use std::io::Read;
 
         let pty_system = native_pty_system();
         let size = PtySize {
@@ -120,10 +123,27 @@ impl PtySession {
             .master
             .take_writer()
             .context("Failed to get PTY writer")?;
-        let reader = pair
+        let mut reader = pair
             .master
             .try_clone_reader()
             .context("Failed to get PTY reader")?;
+        let (tx, output) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("pty-reader".into())
+            .spawn(move || {
+                let mut buf = [0u8; 4096];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tx.send(buf[..n].to_vec()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+            .context("Failed to spawn PTY reader thread")?;
 
         Ok(Self {
             shell: opts.shell,
@@ -132,7 +152,7 @@ impl PtySession {
                 master: pair.master,
                 _child: child,
                 writer,
-                reader,
+                output,
             },
         })
     }
@@ -151,23 +171,21 @@ impl PtySession {
         }
     }
 
-    /// Read available output bytes from the shell (non-blocking attempt).
+    /// Return all output the shell has produced since the last call.
     ///
-    /// Returns the bytes read; may be 0 if no data is available yet.
-    pub fn read_output(&mut self, buf: &mut [u8]) -> Result<usize> {
+    /// Never blocks; returns an empty vector when there is nothing new.
+    pub fn read_output(&mut self) -> Vec<u8> {
         #[cfg(target_os = "linux")]
         {
-            use std::io::Read;
-            match self.inner.reader.read(buf) {
-                Ok(n) => Ok(n),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(0),
-                Err(e) => Err(e.into()),
+            let mut out = Vec::new();
+            while let Ok(chunk) = self.inner.output.try_recv() {
+                out.extend_from_slice(&chunk);
             }
+            out
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = buf;
-            Ok(0)
+            Vec::new()
         }
     }
 

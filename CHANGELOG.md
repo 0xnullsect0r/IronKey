@@ -5,6 +5,15 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3] - 2026-12-26
+
+### Fixed
+
+- **GUI froze after its first frame.** The 2-second tick read the terminal
+  PTY on the UI thread, and that read blocks until the shell prints, so the
+  app hung: no clock updates, clicks ignored. PTY output is now read on a
+  background thread and drained without blocking.
+
 ## [1.1.2] - 2026-12-26
 
 ### Fixed
@@ -182,6 +191,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.3]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.3
 [1.1.2]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.2
 [1.1.1]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.1
 [1.1.0]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.0
