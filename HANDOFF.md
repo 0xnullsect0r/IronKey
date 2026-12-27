@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-27. Current release: **v1.1.8**.
+Last updated 2026-12-27. Current release: **v1.1.9**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.8** is Latest (verified below). The older release details that
+- **Release v1.1.9** is Latest (verified below). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -54,7 +54,19 @@ a `.sha256` file (about 12 min).
 | Extract all files | yes | QEMU, v1.1.4: 3 files plus MD5/SHA-256 manifests |
 | Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
-| Windows password reset | yes (chntpw) | QEMU, v1.1.8, on a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+| Windows password reset | yes (chntpw) | QEMU, v1.1.9 on an **NTFS** volume (ntfs-3g/fuseblk, as on real installs), and v1.1.8 on ext4, with a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+
+## Verification of v1.1.9 (2026-12-27)
+
+- CI green (198 tests); release v1.1.9 `sha256sum -c` OK.
+- NTFS test volume (mkntfs, with the regipy SAM/SYSTEM under
+  `Windows/System32/config`): MOUNT shows `fuseblk`, read-only. LIST WINDOWS ACCOUNTS
+  shows 3 accounts. CLEAR PW Preston + CONFIRM reports "Cleared … (backup: …)".
+  chntpw then says "No NT MD4 hash found … BLANK password", and `/proc/mounts`
+  shows the volume back to `fuseblk ro`. v1.1.8 failed on NTFS because
+  `remount,rw` is ignored by FUSE.
+- To build the NTFS image without root: `mkntfs -F img`,
+  `ntfs-3g -o no_def_opts,uid=$(id -u),gid=$(id -g) img mnt`, copy, `fusermount -u mnt`.
 
 ## Verification of v1.1.8 (2026-12-27)
 
@@ -149,8 +161,9 @@ a `.sha256` file (about 12 min).
 
 ## Known gaps / next
 
-- Windows reset was tested on real hives on an ext4 test volume, not on an NTFS
-  volume from a real install (ntfs-3g read-write is the remaining variable).
+- Windows reset is verified on real hives on NTFS, but not on a disk from an
+  actual Windows install (hibernation/Fast Startup makes ntfs-3g refuse to write;
+  the error message says so).
 - kexec reads the boot config from the root volume only. A separate `/boot`
   partition isn't searched, so the root=UUID fallback is used.
 - On a Secure Boot machine IronKey itself won't start (GRUB is unsigned), so the
