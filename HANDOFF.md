@@ -1,115 +1,107 @@
 # IronKey: handoff
 
-Last updated 2026-12-26 (v1.1.4).
+Last updated 2026-12-26. Current release: **v1.1.4**.
 
 ## State
 
-IronKey is a bootable Debian 12 live USB/ISO whose GUI (`ironkey`, Rust +
-iced, running in cage) recovers data from any machine. Release ISOs are built
-by `.github/workflows/release.yml` when a `v*` tag is pushed. That workflow
-builds the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the
-ISO plus a `.sha256`.
+IronKey is a bootable Debian 12 live USB/ISO whose GUI (`ironkey`: Rust +
+iced, kiosk in cage) recovers data from any machine without installing
+anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
+the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
+a `.sha256` file (about 12 min).
 
-- Latest release: **v1.1.4** (https://github.com/0xnullsect0r/IronKey/releases/latest).
-- Website: https://www.aricummings.com/ironkey (in the aricummings.com repo, not
-  here). Its "Download the ISO" button points at `/releases`, which lists the
-  newest release first. `/releases/latest` would be more exact.
-- The old GitHub Pages site is gone (`0xnullsect0r.github.io/IronKey` returns 404) and
-  `docs/` + `pages.yml` were removed from the repo.
-- USB stick (P515): the v1.1.0 ISO is in `/Tools` on the Ventoy stick and
-  boot-tested to the GUI on 2026-12-25. v1.1.4 still has to be copied over the
-  next time the stick is plugged in.
+- **Release v1.1.4** is marked Latest, not a draft. The assets are
+  `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
+  `8e9f1f4f2c12ca05deba4e51e63ce3be5395deabfd5737822c8c3567947ff4f2`. The
+  downloaded ISO passes `sha256sum -c` and the hash matches GitHub's asset digest.
+  `releases/latest/download/ironkey-v1.1.4.iso` returns 200.
+- v1.1.0–v1.1.3 release notes now open with "Superseded by v1.1.4". Their GUI
+  freezes after the first frame.
+- **Website:** https://www.aricummings.com/ironkey (200), linked from the home
+  page project tiles and `/work/ironkey`. The page lives in the aricummings.com
+  repo (`apps/web/src/features/ironkey/content.ts`), not here. Its "Download
+  the ISO" button points at `releases/latest`, which redirects to
+  `releases/tag/v1.1.4`. That's deliberate: the page never hardcodes a version,
+  so it never goes stale. "All releases" links the list.
+- **Old website is removed:** the GitHub Pages site returns 404 (the Pages API
+  returns 404 too), `docs/` and `pages.yml` are gone from the repo, and on
+  2026-12-26 the leftover `github-pages` environment and its 18 deployments
+  were deleted. The repo homepage points at aricummings.com/ironkey.
+- **USB stick (P515):** handled by the usb-stick agent, which puts v1.1.4 on it.
+  Don't touch it from here.
 
 ## Features
 
 | Area | How |
 |---|---|
-| Drives/partitions, mount/unmount, format, clone, wipe, new table | `ironkey-drives`, `ironkey-mount`, UI Drives panel + status-bar actions (Wipe/Clone require typing CONFIRM) |
-| File browser: copy/cut/paste/rename/delete/view | `ironkey-browser` |
-| Extract / recover files to a destination, with SHA-256 evidence + audit log | `ironkey-recovery::{extract,evidence,audit}` |
-| Undelete/carving | Recovery panel → ddrescue image, PhotoRec, foremost, TestDisk; CLI: sleuthkit (`fls`/`icat`/`tsk_recover`), extundelete, ext4magic, scalpel |
-| Password reset | Windows: chntpw on SAM (hives backed up first). Linux: chroot chpasswd or blank `/etc/shadow` field (backed up first). Requires typing CONFIRM |
-| Boot an installed OS | os-prober detection, kexec for Linux kernels, GRUB chainload entries for Windows/EFI |
-| Terminal | `ironkey-terminal` panel. If the GUI can't start, systemd drops to an autologin root shell on tty1 with every CLI tool |
+| Drives/partitions, mount (read-only by default), unmount, format, clone, wipe, new table | `ironkey-drives`, `ironkey-mount`, Drives panel + status bar (destructive ops require typing CONFIRM). Whole-device filesystems (no partition table) are listed as a volume |
+| File browser | `ironkey-browser` |
+| Extract all files, with MD5/SHA-256 manifests + audit log | `ironkey-recovery::{extract,evidence,audit}`. Destination defaults to `/mnt/ironkey/recovered` |
+| Undelete/carving | Recovery panel: ddrescue image, PhotoRec, foremost, TestDisk. Terminal: sleuthkit (`fls`/`icat`/`tsk_recover`), extundelete, ext4magic, scalpel |
+| Password reset | Windows: chntpw on SAM. Linux: chroot chpasswd or blank the `/etc/shadow` field. The original is backed up first; a read-only mount is remounted rw only for the write. Requires CONFIRM |
+| Boot an installed OS | os-prober, kexec for Linux, GRUB chainload entries for Windows/EFI |
+| Terminal | `ironkey-terminal` panel (PTY read on a background thread). If the GUI can't start, systemd drops to an autologin root shell on tty1 |
 
-## Verification (2026-12-26)
+## Verification of v1.1.4 (2026-12-26)
 
 - `cargo test --workspace`: 192 passed, 0 failed.
-- v1.1.0 release ISO (sha256 OK): `scripts/qemu-smoke.sh --bios` PASS. UEFI
-  QEMU with `-vga virtio` showed the GUI after about 2 min. With `-vga std` it
-  fell back to the tty1 root shell. In that shell, all advertised tools were present (chntpw,
+- `scripts/qemu-smoke.sh ironkey-v1.1.4.iso --bios`: PASS.
+- GUI click-through in QEMU (UEFI, virtio-gpu, usb-tablet), using an ext4 test
+  disk with no partition table and one deleted file:
+  - The header clock keeps updating. Clicking `/dev/vda` expands it to `/dev/vda [TESTDISK]`. MOUNT
+    shows "MOUNTED at /mnt/ironkey/vda" and fills in the Recovery source path.
+  - EXTRACT ALL: "Extracted 3 files (109002 bytes)" into `/mnt/ironkey/recovered`
+    plus `MANIFEST.md5` and `MANIFEST.sha256`.
+  - RESET LINUX PW `alice` + CONFIRM: "Reset Linux password for alice (backup:
+    …/etc/shadow.ironkey-backup-…)". alice's shadow line is now `alice::…`.
+  - Deleted file: `tsk_recover /dev/vda /tmp/rec` in the GUI terminal printed
+    "Files Recovered: 1" with the content intact (v1.1.3 run, done before
+    anything wrote to the disk). In the v1.1.4 run I recovered after the
+    password reset. The file was still found, but the reset's write had reused
+    its blocks. So: **recover deleted files before any write operation.**
+- v1.1.0 run: every advertised CLI tool is present in the live system (chntpw,
   testdisk, photorec, foremost, scalpel, extundelete, ext4magic, ddrescue,
-  dc3dd, kexec, os-prober, sleuthkit, cryptsetup, ntfs-3g). A file deleted
-  on an attached ext4 test disk was found with `fls -rd` and recovered
-  byte-for-byte with `icat`/`tsk_recover`. (extundelete found nothing,
-  because the test deleted the file with debugfs and so left no journal
-  record. That is expected.)
-- That test disk had no partition table, which exposed a bug: the GUI listed
-  the drive with no selectable volume. Fixed in v1.1.1, see below.
-- v1.1.1 release ISO (sha256 OK): boots to the GUI in under 20 s under UEFI
-  with virtio-gpu. The new pane widths are visible (Recovery panel no longer
-  clipped). `/dev/disk/by-uuid` → `vda` exists in the live system, so the
-  whole-device volume fix applies. I could not see it on screen because the GUI blocker below
-  stops the drive row from being expanded.
+  dc3dd, kexec, os-prober, sleuthkit, cryptsetup, ntfs-3g).
 
-## GUI freeze: FIXED in v1.1.3
+## Bugs fixed during the 2026-12-26 sessions
 
-Cause: the 2-second tick called `PtySession::read_output` on the UI thread,
-and the PTY read blocks until the shell prints. After the first prompt the UI
-thread sat in `read()`, so the clock was frozen and clicks were ignored. Found by running the
-binary in an isolated KWin session, where the same freeze happened. A background `pty-reader`
-thread now feeds a channel that is drained without blocking
-(`ironkey-terminal/src/pty.rs`). `WLR_NO_HARDWARE_CURSORS=1` (v1.1.2) is
-still needed so cage on pixman can commit frames.
-
-v1.1.3 click-through in QEMU (UEFI, virtio-gpu, usb-tablet, ext4 test disk
-with no partition table and a deleted file):
-- The clock updates. Clicking `/dev/vda` expands it and shows the whole-device volume
-  `/dev/vda [TESTDISK]`. Select it, click MOUNT, and the status bar shows "MOUNTED at
-  /mnt/ironkey/vda" (read-only).
-- In the GUI terminal, `tsk_recover /dev/vda /tmp/rec` printed "Files Recovered: 1" and the
-  deleted file's content came back intact.
-- EXTRACT ALL reported "Extracted 3 files (109002 bytes)", the correct total. But
-  the destination field was empty (the path shown was only a placeholder),
-  so the files went into the app's working directory. Fixed in v1.1.4.
-- RESET LINUX PW for `alice`: the CONFIRM modal works, then it failed with "Backing
-  up …/etc/shadow" because the mount is read-only. Fixed in v1.1.4 (remount rw only
-  for the write).
-
-v1.1.4 click-through in QEMU (fresh test disk), all done through the GUI:
-- Mounting filled in the Recovery source (`/mnt/ironkey/vda`). The destination
-  defaults to `/mnt/ironkey/recovered`.
-- EXTRACT ALL: "Extracted 3 files (109002 bytes)" in `/mnt/ironkey/recovered`
-  with `MANIFEST.md5` and `MANIFEST.sha256`.
-- RESET LINUX PW `alice` + CONFIRM: "Reset Linux password for alice (backup:
-  …/etc/shadow.ironkey-backup-…)". In the shadow file, alice's line is now `alice::…`.
-- Note: once the password reset had remounted the volume read-write, `tsk_recover` still
-  found `deleted-note.txt`, but its blocks had been reused by the
-  shadow rewrite. Expected behaviour: **recover deleted files before running any
-  write operation** (password reset, format, etc.). The MANUAL could say this
-  more prominently.
-
-Debug recipe used: at GRUB press Esc then `e`, append `systemd.debug-shell=1`,
-Ctrl-x. After boot, Ctrl+Alt+F9 gives a root shell (QEMU `sendkey`), and
-`exec >/dev/ttyS0` sends output to the `-serial file:` log.
+- v1.1.1: whole-device filesystems weren't selectable; Recovery pane was clipped.
+- v1.1.2: `WLR_NO_HARDWARE_CURSORS=1`. Without it, wlroots 0.15/pixman fails every output
+  commit after the first ("Failed to pick cursor format").
+- v1.1.3: **GUI freeze.** The 2 s tick did a blocking PTY read on the UI thread.
+  Found by running `target/release/ironkey` with `ICED_BACKEND=tiny-skia` in
+  an isolated Wayland (KWin) session, where it froze the same way. That loop
+  is far quicker than rebuilding the ISO.
+- v1.1.4: password reset on read-only mounts; Extract All no longer writes to
+  the app's working directory when no destination is set; mount fills in the
+  Recovery source; errors show in red.
 
 ## How to verify an ISO
 
 1. `bash scripts/qemu-smoke.sh ironkey.iso --bios` (serial log, boot to login).
-2. GUI: boot with OVMF + `-vga virtio -display none -monitor unix:mon,server,nowait`,
-   wait about 120 s, then send `screendump x.ppm` to the monitor. `-vga std`/nomodeset can't run
-   wlroots (no PRIME), so it falls back to the tty1 root shell by design.
-3. To drive the tty1 shell, type with monitor `sendkey` and redirect output with
-   `exec >/dev/ttyS0 2>&1` plus `-serial file:log`.
+2. GUI: `scripts/qemu-gui/vm.sh start ironkey.iso [disk.img]`, wait about 40–60 s,
+   then use `vm.sh shot NAME`, `vm.sh click X Y` (1280x800), `vm.sh type TEXT`,
+   and `vm.sh stop`. Two shots a few seconds apart should differ (the clock). The first
+   click after boot is sometimes lost.
+3. To build a test disk without root: `mkfs.ext4 -d srcdir disk.img`, then
+   `debugfs -w -R "rm /path" disk.img` to leave a deleted file behind.
+4. Debug shell: at GRUB press Esc, then `e`, append `systemd.debug-shell=1`, and press
+   Ctrl-x. Ctrl+Alt+F9 then gives a root shell. Use `exec >/dev/ttyS0` to send output to the
+   `-serial file:` log.
+5. `-vga std`/nomodeset can't run wlroots (no PRIME import), so you get the tty1
+   root shell by design.
 
 ## Known gaps / next
 
-- Windows password reset has unit tests only. It hasn't been run against a real SAM hive
-  in a VM (that needs a Windows disk image).
-- The exact kernel command line for kexec into an installed Linux is
-  best-effort (TODO in `ironkey-recovery/src/bootos.rs`). GRUB chainload is the
-  fallback.
-- Dependabot PRs #4–#10: the sha2/md-5 0.11 and sysinfo 0.40 bumps break the API
-  and fail CI. Left open.
-- GUI needs a GPU/driver with DRM PRIME import (virtio-gpu, real Intel/AMD/
-  NVIDIA with KMS). Otherwise you get the CLI shell.
+- Windows password reset has unit tests only. It hasn't been tried on a real SAM hive
+  (that needs a Windows disk image).
+- Booting an installed Linux via kexec uses a best-effort kernel command line (TODO in
+  `ironkey-recovery/src/bootos.rs`). GRUB chainload is the fallback.
+- The file browser doesn't jump to a volume after it's mounted. You have to navigate
+  to `/mnt/ironkey/<dev>` yourself.
+- Not yet tested on real hardware since the freeze fix (the usb-stick agent's
+  Ventoy test was on v1.1.0).
+- MANUAL should warn more prominently: recover deleted files before any write
+  operation.
+- Dependabot PRs #4–#10 (sha2/md-5 0.11, sysinfo 0.40) break the API and fail
+  CI. Left open.
