@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-26. Current release: **v1.1.5**.
+Last updated 2026-12-27. Current release: **v1.1.7**.
 
 ## State
 
@@ -10,8 +10,8 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.5** is Latest (verified as below). The v1.1.4 details that follow
-  are kept for reference.
+- **Release v1.1.7** is Latest (verified below). The older release details that
+  follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
   `8e9f1f4f2c12ca05deba4e51e63ce3be5395deabfd5737822c8c3567947ff4f2`. The
@@ -29,7 +29,7 @@ a `.sha256` file (about 12 min).
   returns 404 too), `docs/` and `pages.yml` are gone from the repo, and on
   2026-12-26 the leftover `github-pages` environment and its 18 deployments
   were deleted. The repo homepage points at aricummings.com/ironkey.
-- **USB stick (P515):** handled by the usb-stick agent, which puts v1.1.4 on it.
+- **USB stick (P515):** handled by the usb-stick agent (it should take the newest release).
   Don't touch it from here.
 
 ## Features
@@ -41,8 +41,39 @@ a `.sha256` file (about 12 min).
 | Extract all files, with MD5/SHA-256 manifests + audit log | `ironkey-recovery::{extract,evidence,audit}`. Destination defaults to `/mnt/ironkey/recovered` |
 | Undelete/carving | Recovery panel: ddrescue image, PhotoRec, foremost, TestDisk. Terminal: sleuthkit (`fls`/`icat`/`tsk_recover`), extundelete, ext4magic, scalpel |
 | Password reset | Windows: chntpw on SAM. Linux: chroot chpasswd or blank the `/etc/shadow` field. The original is backed up first; a read-only mount is remounted rw only for the write. Requires CONFIRM |
-| Boot an installed OS | os-prober, kexec for Linux, GRUB chainload entries for Windows/EFI |
+| Boot an installed OS | GRUB submenu (`os/grub/osmenu.cfg`) scans all disks and chainloads any EFI loader (Windows, distro GRUB, systemd-boot, rEFInd, shim, fallback) or, on BIOS, any disk's boot sector; skips the IronKey medium. In the GUI: os-prober + kexec, which mounts the OS partition read-only and derives the kernel command line from its boot config |
 | Terminal | `ironkey-terminal` panel (PTY read on a background thread). If the GUI can't start, systemd drops to an autologin root shell on tty1 |
+
+## Capability check against Ari's goal (2026-12-27)
+
+| Goal | Built | Tested end-to-end |
+|---|---|---|
+| Boot any OS: UEFI chainload | yes | QEMU: Debian 12 via `debian (grubx64.efi)` reached its login prompt (test ISO with the same `osmenu.cfg`). The Windows entry is the same chainload path with a different file, but isn't tested on Windows |
+| Boot any OS: BIOS chainload | yes | QEMU: "Boot disk hd0" reached Debian's login prompt |
+| Boot any OS: kexec from the GUI | yes | QEMU, v1.1.6 ISO: DETECT INSTALLED OS found `/dev/vda1 Debian GNU/Linux 12`; BOOT kexec'd into it with `root=PARTUUID=… ro console=tty0 console=ttyS0,…` taken from Debian's grub.cfg, and it reached the login prompt |
+| Extract all files | yes | QEMU, v1.1.4: 3 files plus MD5/SHA-256 manifests |
+| Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
+| Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
+| Windows password reset | yes (chntpw) | unit tests only; needs a real Windows SAM hive |
+
+## Verification of v1.1.7 (2026-12-27)
+
+- CI on main green (fmt, clippy, 197 tests). Release v1.1.7: ISO + `.sha256`,
+  `sha256sum -c` OK.
+- Real v1.1.7 ISO in QEMU (UEFI) with a Debian 12 cloud disk attached: GRUB's
+  "Boot an installed operating system" submenu lists `debian (shimx64.efi,
+  Secure Boot shim)`, `debian (grubx64.efi)`, the disk's fallback loaders and
+  UEFI Firmware Settings. IronKey's own CD isn't listed. `debian (grubx64.efi)`
+  reached Debian's login prompt.
+- The v1.1.6 ISO had broken this submenu (the ISO's GRUB 2.14 flattened a
+  function nested in the submenu block). That's fixed in v1.1.7, and v1.1.6 is marked
+  superseded.
+- GUI kexec (DETECT INSTALLED OS → BOOT) was verified on v1.1.6; v1.1.7 changes
+  only GRUB files.
+- How to test: Debian nocloud image
+  (`cloud.debian.org/images/cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2`)
+  as a qcow2 overlay on `-drive …,if=virtio`. Debian's console goes to ttyS0, so
+  watch `-serial file:` for "login:".
 
 ## Verification of v1.1.5 (2026-12-26)
 
@@ -113,6 +144,8 @@ a `.sha256` file (about 12 min).
   (that needs a Windows disk image).
 - kexec reads the boot config from the root volume only. A separate `/boot`
   partition isn't searched, so the root=UUID fallback is used.
+- On a Secure Boot machine IronKey itself won't start (GRUB is unsigned), so the
+  shim entries in the boot menu are only there for completeness.
 - Not yet tested on real hardware since the freeze fix.
 - Clippy is still non-blocking in CI (the workspace isn't clippy-clean). The format check
   is blocking as of v1.1.5.
