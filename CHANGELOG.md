@@ -5,6 +5,18 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.8] - 2026-12-27
+
+### Fixed
+
+- Windows password clear reported "Error: chntpw failed" even when it had
+  worked: chntpw exits 2 after a successful write. Success is now judged by
+  chntpw's own "Write hive files … - OK" line. Found by testing on a real
+  Windows SAM/SYSTEM hive pair (regipy test data) in the live ISO: LIST WINDOWS
+  ACCOUNTS showed Administrator, Guest and Preston, and CLEAR PW for Preston
+  removed his NT hash (chntpw afterwards: "No NT MD4 hash found … BLANK
+  password"), with SAM/SYSTEM backups next to the originals.
+
 ## [1.1.7] - 2026-12-27
 
 ### Fixed
@@ -248,6 +260,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.8]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.8
 [1.1.7]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.7
 [1.1.6]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.6
 [1.1.5]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.5

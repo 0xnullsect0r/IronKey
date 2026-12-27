@@ -217,6 +217,17 @@ pub fn chntpw_clear_script() -> &'static str {
     "1\nq\ny\n"
 }
 
+/// Did a scripted `chntpw` run actually write the modified hive?
+///
+/// chntpw exits non-zero (2) even after a successful edit, so the exit code
+/// can't be trusted. A successful write ends with a line like
+/// `0  <…/SAM> - OK`; a failed write prints `- FAILED`.
+pub fn chntpw_write_succeeded(stdout: &str) -> bool {
+    stdout.contains("Write hive files")
+        && stdout.lines().any(|l| l.trim_end().ends_with("> - OK"))
+        && !stdout.contains("FAILED")
+}
+
 /// Clear (blank) the password of a local Windows account.
 ///
 /// Operates on the mounted volume's SAM hive via `chntpw`. The volume must be
@@ -268,7 +279,8 @@ pub fn clear_windows_password_with_backup(
     let output = child
         .wait_with_output()
         .context("Waiting for chntpw to finish")?;
-    let success = output.status.success();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let success = chntpw_write_succeeded(&stdout);
     crate::audit::record_default(
         "pwreset_windows_clear",
         serde_json::json!({
@@ -280,10 +292,13 @@ pub fn clear_windows_password_with_backup(
         }),
     );
     if !success {
+        let tail: Vec<&str> = stdout.lines().rev().take(4).collect();
         bail!(
-            "chntpw failed to clear password for {}: {}",
+            "chntpw did not write the SAM hive for {} (exit {}): {} {}",
             username,
-            String::from_utf8_lossy(&output.stderr)
+            output.status,
+            tail.into_iter().rev().collect::<Vec<_>>().join(" | "),
+            String::from_utf8_lossy(&output.stderr).trim()
         );
     }
     log::info!("Cleared Windows password for account '{}'", username);
@@ -517,6 +532,17 @@ chntpw version 1.00
     fn parse_userlist_ignores_noise() {
         let out = "random text\nno pipes here\n";
         assert!(parse_chntpw_userlist(out).is_empty());
+    }
+
+    #[test]
+    fn chntpw_success_detected_from_output_not_exit_code() {
+        // Real chntpw 1.00 transcript tail (it exits 2 here).
+        let ok = " 1 - Clear (blank) user password\nSelect: [q] > \nHives that have changed:\n #  Name\n 0  </mnt/w/Windows/System32/config/SAM>\nWrite hive files? (y/n) [n] :  0  </mnt/w/Windows/System32/config/SAM> - OK\n";
+        assert!(chntpw_write_succeeded(ok));
+        let failed =
+            "Write hive files? (y/n) [n] :  0  </mnt/w/SAM> - FAILED!! (Read-only file system)\n";
+        assert!(!chntpw_write_succeeded(failed));
+        assert!(!chntpw_write_succeeded("Select: [q] > \n"));
     }
 
     #[test]
