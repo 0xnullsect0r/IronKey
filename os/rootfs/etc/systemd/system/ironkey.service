@@ -34,6 +34,10 @@ Environment=WLR_RENDERER=pixman
 # float16 shader capability iced_wgpu requires on llvmpipe, which panics.
 Environment=ICED_BACKEND=tiny-skia
 Environment=WLR_LIBINPUT_NO_DEVICES=1
+# wlroots 0.15 + pixman can't pick a hardware-cursor format on virtio-gpu
+# (and some KMS drivers): every output commit after the first frame then fails
+# and the GUI looks frozen. Draw the cursor in software.
+Environment=WLR_NO_HARDWARE_CURSORS=1
 
 ExecStartPre=-+/sbin/modprobe drm
 ExecStartPre=-+/sbin/modprobe drm_kms_helper
