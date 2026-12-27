@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-26. Current release: **v1.1.4**.
+Last updated 2026-12-26. Current release: **v1.1.5**.
 
 ## State
 
@@ -10,7 +10,9 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.4** is marked Latest, not a draft. The assets are
+- **Release v1.1.5** is Latest (verified as below). The v1.1.4 details that follow
+  are kept for reference.
+- **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
   `8e9f1f4f2c12ca05deba4e51e63ce3be5395deabfd5737822c8c3567947ff4f2`. The
   downloaded ISO passes `sha256sum -c` and the hash matches GitHub's asset digest.
@@ -41,6 +43,20 @@ a `.sha256` file (about 12 min).
 | Password reset | Windows: chntpw on SAM. Linux: chroot chpasswd or blank the `/etc/shadow` field. The original is backed up first; a read-only mount is remounted rw only for the write. Requires CONFIRM |
 | Boot an installed OS | os-prober, kexec for Linux, GRUB chainload entries for Windows/EFI |
 | Terminal | `ironkey-terminal` panel (PTY read on a background thread). If the GUI can't start, systemd drops to an autologin root shell on tty1 |
+
+## Verification of v1.1.5 (2026-12-26)
+
+- CI on main (6d54d66): format check (now blocking), clippy and tests all
+  green. Locally `cargo test --workspace`: 197 passed, 0 failed.
+- Release v1.1.5: not a draft; the ISO and `.sha256` are attached; `sha256sum -c`
+  OK.
+- QEMU (`scripts/qemu-gui/vm.sh`): GUI is live. Expanding `/dev/vda`, selecting
+  `/dev/vda [TESTDISK]` and clicking MOUNT shows "MOUNTED at /mnt/ironkey/vda". The file browser
+  opened `/mnt/ironkey/vda` (etc, home, lost+found) and the Recovery source
+  was filled in.
+- kexec command-line derivation is covered by unit tests. I didn't kexec in the VM,
+  because it would replace the running system.
+- Dependabot PRs #4–#10 closed; all of them were applied on main.
 
 ## Verification of v1.1.4 (2026-12-26)
 
