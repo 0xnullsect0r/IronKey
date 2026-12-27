@@ -263,13 +263,19 @@ pub struct IronKeyApp {
 impl IronKeyApp {
     /// Boot function: create initial state and kick off the first drive scan.
     pub fn new() -> (Self, Task<Message>) {
-        // Build the three-panel pane grid
+        // Build the four-pane grid. Default widths ≈ drives 25 %, browser 30 %,
+        // terminal 20 %, recovery 25 % so the recovery buttons are not clipped
+        // at 1280 px (each split defaults to 50/50 otherwise).
         let (mut panes, drives_pane) = pane_grid::State::new(PaneKind::Drives);
-        if let Some((browser_pane, _)) = panes.split(Axis::Vertical, drives_pane, PaneKind::Browser) {
-            if let Some((terminal_pane, _)) =
+        if let Some((browser_pane, s1)) = panes.split(Axis::Vertical, drives_pane, PaneKind::Browser) {
+            panes.resize(s1, 0.25);
+            if let Some((terminal_pane, s2)) =
                 panes.split(Axis::Vertical, browser_pane, PaneKind::Terminal)
             {
-                let _ = panes.split(Axis::Vertical, terminal_pane, PaneKind::Recovery);
+                panes.resize(s2, 0.40);
+                if let Some((_, s3)) = panes.split(Axis::Vertical, terminal_pane, PaneKind::Recovery) {
+                    panes.resize(s3, 0.44);
+                }
             }
         }
 

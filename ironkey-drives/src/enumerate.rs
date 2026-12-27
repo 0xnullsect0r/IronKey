@@ -157,7 +157,13 @@ fn read_drive_info(name: &str, sys_path: &Path, device_path: &Path) -> Result<Dr
     let model = read_sys_str(&sys_path.join("device/model"));
     let serial = read_sys_str(&sys_path.join("device/serial"));
 
-    let partitions = enumerate_partitions(name, sys_path)?;
+    let mut partitions = enumerate_partitions(name, sys_path)?;
+    // A filesystem written straight onto the whole device (no partition
+    // table: "superfloppy" USB sticks, dd'd images) has no partition entries.
+    // Expose the device itself so it can still be mounted and recovered.
+    if partitions.is_empty() && lookup_symlink_dir("/dev/disk/by-uuid", device_path).is_some() {
+        partitions.push(read_partition_info(name, sys_path, device_path)?);
+    }
 
     Ok(DriveInfo {
         device: name.to_string(),

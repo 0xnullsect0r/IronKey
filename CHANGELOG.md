@@ -5,6 +5,17 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+
+- Drives with a filesystem written directly on the whole device (no
+  partition table: "superfloppy" USB sticks, dd'd images) showed no
+  partitions and could not be selected, mounted or recovered. The device
+  itself is now listed as its own volume.
+- Default pane widths: the Recovery panel got 12.5 % of the screen and its
+  buttons were clipped at 1280 px. Defaults are now about 25/30/20/25 %.
+
 ## [1.1.0] - 2026-12-24
 
 This release turns IronKey from a mount/clone/inspect toolkit into a full
@@ -162,6 +173,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.1]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.1
 [1.1.0]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.0
 [1.0.2]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.0.2
 [1.0.1]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.0.1
