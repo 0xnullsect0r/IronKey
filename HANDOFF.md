@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-26 (v1.1.1).
+Last updated 2026-12-26 (v1.1.2).
 
 ## State
 
@@ -10,14 +10,14 @@ by `.github/workflows/release.yml` when a `v*` tag is pushed. That workflow
 builds the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the
 ISO plus a `.sha256`.
 
-- Latest release: **v1.1.1** (https://github.com/0xnullsect0r/IronKey/releases/latest).
+- Latest release: **v1.1.2** (https://github.com/0xnullsect0r/IronKey/releases/latest).
 - Website: https://www.aricummings.com/ironkey (in the aricummings.com repo, not
   here). Its "Download the ISO" button points at `/releases`, which lists the
   newest release first. `/releases/latest` would be more exact.
 - The old GitHub Pages site is gone (`0xnullsect0r.github.io/IronKey` returns 404) and
   `docs/` + `pages.yml` were removed from the repo.
 - USB stick (P515): the v1.1.0 ISO is in `/Tools` on the Ventoy stick and
-  boot-tested to the GUI on 2026-12-25. v1.1.1 still has to be copied over the
+  boot-tested to the GUI on 2026-12-25. v1.1.2 still has to be copied over the
   next time the stick is plugged in.
 
 ## Features
@@ -64,19 +64,20 @@ repeats:
     [types/output/output.c:656] Basic output test failed for Virtual-1
     [../render.c:193] Could not commit output
 
-So wlroots 0.15 with the pixman renderer can't commit frames after the first one
-(the hardware cursor plane on virtio-gpu is the likely trigger). Setting
-`WLR_NO_HARDWARE_CURSORS=1` via a runtime drop-in made a software cursor appear,
-but I ran out of time before confirming that the clock updates and clicks
-register. Next steps, in order:
-1. Add `Environment=WLR_NO_HARDWARE_CURSORS=1` to
-   `os/rootfs/etc/systemd/system/ironkey.service`, rebuild, and check that two
-   screendumps a few seconds apart show different clock values and that clicking
-   `/dev/vda` expands it.
-2. If it still freezes: check real hardware too (the 2026-12-25 Ventoy test
-   only confirmed the GUI *appeared*, not that it responds). Consider a newer
-   cage/wlroots (bookworm-backports or trixie) or a GLES renderer on real
-   GPUs, keeping pixman only as the fallback.
+v1.1.2 ships `WLR_NO_HARDWARE_CURSORS=1`. With it the cursor errors are
+gone and **cage is fine**: the software cursor follows QMP clicks to the right
+spot. But the **app still doesn't update**: two screendumps 6 s apart are
+byte-identical, the clock is frozen, and clicking `/dev/vda` doesn't expand it.
+So what's left is in the iced app (tiny-skia backend under Wayland):
+either it isn't redrawing (no frame callbacks / redraw requests) or it isn't
+receiving events. Next steps:
+1. Run the app with `RUST_LOG=debug,wgpu=warn,iced_winit=trace` (debug shell,
+   see below) and look for event/redraw activity. Try `WINIT_UNIX_BACKEND=x11`
+   (through Xwayland) to see if the problem is specific to native Wayland.
+2. Test on real hardware: the 2026-12-25 Ventoy test only confirmed the GUI
+   *appeared*, not that it responds.
+3. Consider a newer cage/wlroots (bookworm-backports or trixie) or an iced/
+   winit upgrade.
 Until this is fixed, the tty1 root shell (all CLI tools, verified above) is the
 dependable path, but it only appears when the GUI fails to start, not when it
 freezes.
