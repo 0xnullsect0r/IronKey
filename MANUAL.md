@@ -556,9 +556,10 @@ Limitations (honest):
   button is disabled — they cannot be kexec'd and must be **chainloaded by firmware**
   (use the GRUB "Boot an installed operating system" submenu at startup — see
   [§3](#3-booting-ironkey)).
-- If `/boot` is a separate partition, its `grub.cfg`/BLS entries are not read (only the
-  root volume is searched), and microcode is not loaded separately (most distros
-  include it in the initramfs). kexec is still best-effort; if it fails,
+- A separate `/boot` partition is found via the installed system's `/etc/fstab` and
+  mounted read-only. Encrypted or LVM roots must be unlocked/activated first (use
+  the Terminal). Microcode isn't loaded separately; most distros include it in
+  the initramfs. kexec is still best-effort; if it fails,
   chainload via GRUB instead.
 
 ### Password reset

@@ -1971,9 +1971,18 @@ fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs) -> String {
             Err(e) => return format!("Boot error: could not mount {}: {}", os.device, e),
         },
     };
+    let root_dir = std::path::PathBuf::from(&mount);
+    let mut boot_dir = root_dir.join("boot");
     if os.kernel.is_none() {
-        let root = std::path::PathBuf::from(&mount);
-        if let Some((kernel, initrd)) = ironkey_recovery::bootos::find_kernel_initrd(&root) {
+        let mut found = ironkey_recovery::bootos::find_kernel_initrd(&root_dir);
+        if found.is_none() {
+            // Separate /boot partition: find it through the system's fstab.
+            if let Some(dir) = mount_separate_boot(&root_dir) {
+                found = ironkey_recovery::bootos::find_kernel_initrd(&dir);
+                boot_dir = dir;
+            }
+        }
+        if let Some((kernel, initrd)) = found {
             os.kernel = Some(kernel);
             os.initrd = Some(initrd);
         }
@@ -1981,13 +1990,32 @@ fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs) -> String {
     let root = uuid_of(&os.device)
         .map(|u| format!("UUID={u}"))
         .unwrap_or_else(|| os.device.clone());
-    let cmdline =
-        ironkey_recovery::bootos::derive_kernel_cmdline(std::path::Path::new(&mount), &root);
+    let cmdline = ironkey_recovery::bootos::derive_kernel_cmdline_in(&root_dir, &boot_dir, &root);
     log::info!("kexec command line: {cmdline}");
     match ironkey_recovery::bootos::kexec_boot(&os, &cmdline) {
         Ok(_) => format!("kexec boot of {} initiated", os.name),
         Err(e) => format!("Boot error: {}", e),
     }
+}
+
+/// Mount (read-only, unless already mounted) the separate `/boot` partition
+/// named in the installed system's /etc/fstab; returns its mount point.
+fn mount_separate_boot(root_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let fstab = std::fs::read_to_string(root_dir.join("etc/fstab")).ok()?;
+    let spec = ironkey_recovery::bootos::fstab_boot_spec(&fstab)?;
+    let dev = ironkey_recovery::bootos::resolve_fstab_spec(&spec)?;
+    let dev_str = dev.display().to_string();
+    if let Some(mp) = mount_point_of(&dev_str) {
+        return Some(mp.into());
+    }
+    ironkey_mount::mount(
+        &dev,
+        ironkey_mount::FsType::Auto,
+        ironkey_mount::MountOptions::default(),
+    )
+    .map(|h| h.mount_point)
+    .map_err(|e| log::warn!("Could not mount /boot ({dev_str}): {e}"))
+    .ok()
 }
 
 /// Current mount point of `device`, from /proc/mounts.

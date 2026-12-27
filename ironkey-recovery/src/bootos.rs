@@ -350,14 +350,22 @@ pub fn finalize_cmdline(mut args: Vec<String>, root: &str) -> String {
 /// `/etc/default/grub`. `root` (`UUID=…` or a device path) is added when the
 /// configuration does not name a root filesystem itself.
 pub fn derive_kernel_cmdline(root_mount: &Path, root: &str) -> String {
+    derive_kernel_cmdline_in(root_mount, &root_mount.join("boot"), root)
+}
+
+/// Like [`derive_kernel_cmdline`], but with the boot files (BLS entries,
+/// grub.cfg) under `boot_dir`, for systems whose `/boot` is a separate
+/// partition mounted elsewhere.
+pub fn derive_kernel_cmdline_in(root_mount: &Path, boot_dir: &Path, root: &str) -> String {
     let read = |rel: &str| std::fs::read_to_string(root_mount.join(rel)).ok();
+    let read_boot = |rel: &str| std::fs::read_to_string(boot_dir.join(rel)).ok();
     let from_kernel_cmdline = || {
         read("etc/kernel/cmdline")
             .map(|t| clean_cmdline_tokens(t.split_whitespace()))
             .filter(|v| !v.is_empty())
     };
     let from_bls = || {
-        let dir = root_mount.join("boot/loader/entries");
+        let dir = boot_dir.join("loader/entries");
         let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
             .ok()?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -372,9 +380,9 @@ pub fn derive_kernel_cmdline(root_mount: &Path, root: &str) -> String {
         })
     };
     let from_grub_cfg = || {
-        ["boot/grub/grub.cfg", "boot/grub2/grub.cfg"]
+        ["grub/grub.cfg", "grub2/grub.cfg"]
             .iter()
-            .find_map(|p| read(p).and_then(|t| cmdline_from_grub_cfg(&t)))
+            .find_map(|p| read_boot(p).and_then(|t| cmdline_from_grub_cfg(&t)))
     };
     let from_default = || read("etc/default/grub").and_then(|t| cmdline_from_default_grub(&t));
 
@@ -384,6 +392,39 @@ pub fn derive_kernel_cmdline(root_mount: &Path, root: &str) -> String {
         .or_else(from_default)
         .unwrap_or_default();
     finalize_cmdline(args, root)
+}
+
+/// The device spec (`UUID=…`, `PARTUUID=…`, `LABEL=…` or a path) that an
+/// installed system's /etc/fstab mounts at `/boot`, if `/boot` is separate.
+pub fn fstab_boot_spec(fstab: &str) -> Option<String> {
+    fstab.lines().find_map(|l| {
+        let l = l.trim();
+        if l.starts_with('#') {
+            return None;
+        }
+        let mut it = l.split_whitespace();
+        let (spec, mp) = (it.next()?, it.next()?);
+        (mp == "/boot").then(|| spec.to_string())
+    })
+}
+
+/// Resolve an fstab device spec to a device path via /dev/disk/by-*.
+pub fn resolve_fstab_spec(spec: &str) -> Option<PathBuf> {
+    let by = |dir: &str, v: &str| {
+        let p = Path::new("/dev/disk").join(dir).join(v.trim_matches('"'));
+        std::fs::canonicalize(p).ok()
+    };
+    if let Some(v) = spec.strip_prefix("UUID=") {
+        by("by-uuid", v)
+    } else if let Some(v) = spec.strip_prefix("PARTUUID=") {
+        by("by-partuuid", v)
+    } else if let Some(v) = spec.strip_prefix("LABEL=") {
+        by("by-label", v)
+    } else if spec.starts_with('/') {
+        Some(PathBuf::from(spec))
+    } else {
+        None
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -403,6 +444,34 @@ pub fn kexec_boot(_os: &DetectedOs, _cmdline: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fstab_boot_spec_finds_separate_boot_only() {
+        let fstab = "# /etc/fstab\nUUID=aaa / ext4 defaults 0 1\nUUID=bbb /boot ext4 defaults 0 2\nUUID=ccc /boot/efi vfat umask=0077 0 1\n";
+        assert_eq!(fstab_boot_spec(fstab).as_deref(), Some("UUID=bbb"));
+        assert_eq!(
+            fstab_boot_spec("UUID=aaa / ext4 defaults 0 1\n#UUID=x /boot ext4 d 0 0"),
+            None
+        );
+    }
+
+    #[test]
+    fn cmdline_read_from_separate_boot_dir() {
+        let base = std::env::temp_dir().join(format!("ik-sepboot-{}", std::process::id()));
+        let (root, boot) = (base.join("root"), base.join("boot"));
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::create_dir_all(boot.join("grub")).unwrap();
+        std::fs::write(
+            boot.join("grub/grub.cfg"),
+            "menuentry x {\n linux /vmlinuz-6 root=/dev/mapper/vg-root ro quiet\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            derive_kernel_cmdline_in(&root, &boot, "UUID=u"),
+            "root=/dev/mapper/vg-root ro quiet"
+        );
+        std::fs::remove_dir_all(&base).ok();
+    }
 
     #[test]
     fn grub_cfg_cmdline_skips_boot_image_and_vars() {
