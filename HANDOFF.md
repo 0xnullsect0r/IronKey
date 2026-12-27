@@ -95,13 +95,8 @@ a `.sha256` file (about 12 min).
 
 - Windows password reset has unit tests only. It hasn't been tried on a real SAM hive
   (that needs a Windows disk image).
-- Booting an installed Linux via kexec uses a best-effort kernel command line (TODO in
-  `ironkey-recovery/src/bootos.rs`). GRUB chainload is the fallback.
-- The file browser doesn't jump to a volume after it's mounted. You have to navigate
-  to `/mnt/ironkey/<dev>` yourself.
-- Not yet tested on real hardware since the freeze fix (the usb-stick agent's
-  Ventoy test was on v1.1.0).
-- MANUAL should warn more prominently: recover deleted files before any write
-  operation.
-- Dependabot PRs #4–#10 (sha2/md-5 0.11, sysinfo 0.40) break the API and fail
-  CI. Left open.
+- kexec reads the boot config from the root volume only. A separate `/boot`
+  partition isn't searched, so the root=UUID fallback is used.
+- Not yet tested on real hardware since the freeze fix.
+- Clippy is still non-blocking in CI (the workspace isn't clippy-clean). The format check
+  is blocking as of v1.1.5.

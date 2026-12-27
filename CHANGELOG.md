@@ -5,6 +5,23 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.5] - 2026-12-26
+
+### Added
+
+- Booting an installed Linux via kexec now builds the kernel command line from that
+  system's own boot config (`/etc/kernel/cmdline`, BLS entries, grub.cfg,
+  `/etc/default/grub`), adding `root=UUID=…` and `ro` only if missing.
+- After MOUNT (or a LUKS unlock), the file browser opens the new mount point.
+
+### Changed
+
+- Dependencies: sha2/md-5 0.11, nix 0.32, sysinfo 0.40, walkdir 3; CI actions
+  checkout v7 and cache v6 (replaces dependabot PRs #4–#10).
+- Workspace formatted with rustfmt; the CI format check now blocks merges.
+- MANUAL: mounts are read-only (the old text said read-write); added a warning to recover
+  deleted files before any write; documented the kexec command line.
+
 ## [1.1.4] - 2026-12-26
 
 ### Fixed
@@ -204,6 +221,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.5]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.5
 [1.1.4]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.4
 [1.1.3]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.3
 [1.1.2]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.2

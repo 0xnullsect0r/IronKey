@@ -64,15 +64,21 @@ GRUB → linux kernel → initramfs (live-boot) → squashfs + overlayfs → sys
 The *operating system* is read-only/stateless, but **individual operations you start
 can and do write to target media**:
 
-- The Drives panel **Mount** button mounts a volume **read-write** by default (it uses
-  default mount options). It is **not** a forensic write-blocking mount. If you need a
-  true read-only / write-blocked mount for evidence integrity, mount from the
-  [Terminal](#9-terminal) with `mount -o ro …`, or physically use a hardware write
-  blocker.
+- The Drives panel **Mount** button mounts a volume **read-only**. This is a
+  software read-only mount, not a hardware write blocker; for strict evidence
+  integrity, also use a hardware write blocker.
 - APFS volumes are an exception: they are always mounted **read-only** because the
   `apfs-fuse` driver is read-only on non-Apple systems.
 - Password reset, format, new partition table, and extract-all all write to their
-  targets by design.
+  targets by design. Password reset remounts the volume read-write only for the
+  write, then back to read-only.
+
+> ⚠ **Recover deleted files first.** Deleted files survive only until their disk
+> blocks are reused. *Any* write to that volume (a password reset, extracting or
+> copying files onto it, formatting, even mounting it read-write) can overwrite
+> them for good. Before changing anything on a disk that may hold deleted data,
+> image it (**DDRESCUE IMAGE**) or run undelete/carving with the destination on a
+> **different** drive.
 
 ### The application layout
 
@@ -261,10 +267,10 @@ Enumeration reads filesystem/mount info from `/proc/mounts`, and the label/UUID 
 #### MOUNT
 Mounts the selected partition. If the partition is detected as **Encrypted**, a
 passphrase modal opens first (see [§7](#7-mounting-encrypted-and-foreign-volumes)).
-Otherwise it auto-detects the filesystem and mounts it at `/mnt/ironkey/<name>`.
-
-> **Read-write by default.** The GUI mount is not write-blocked. For forensic
-> integrity, mount read-only from the Terminal instead.
+Otherwise it auto-detects the filesystem and mounts it **read-only** at
+`/mnt/ironkey/<name>`. The file browser opens the new mount point, and the Recovery
+panel's *Mounted volume* path is filled in for you. Filesystems written directly on a
+whole disk (no partition table) appear as a single volume named after the disk.
 
 #### UNMOUNT
 Unmounts the selected partition (uses a lazy detach, `MNT_DETACH`). Also bound to
@@ -519,8 +525,13 @@ Two input fields drive several operations:
   `/mnt/ironkey/recovered`. **This should be a different, writable volume** (never the
   source you are recovering from).
 
-You typically first mount the target in the **Drives** panel, note its mount point, and
-type it here.
+Mounting a volume in the **Drives** panel fills in *Mounted volume* for you. The
+destination defaults to `/mnt/ironkey/recovered`, which is in RAM (lost at
+shutdown); point it at a different, writable drive for anything you want to keep.
+
+> ⚠ Run undelete/carving **before** a password reset or any other write to the same
+> volume: writes can reuse the blocks of deleted files (see
+> [the read-only nuance](#important-nuance-about-read-only)).
 
 ### Boot an installed OS
 
@@ -530,7 +541,11 @@ type it here.
 2. For a **Linux** install, press **BOOT**. IronKey locates a kernel + initrd (under the
    mounted volume's `/boot`, picking the newest `vmlinuz*` and a matching
    `initrd*`/`initramfs*`), then uses **`kexec`** (`kexec -l` then `kexec -e`) to jump
-   directly into that kernel with `root=<device> ro`.
+   directly into that kernel. The kernel command line comes from the installed
+   system's own boot configuration, in this order: `/etc/kernel/cmdline`, the
+   newest Boot Loader Spec entry in `/boot/loader/entries/`, the first `linux` line
+   of `/boot/grub/grub.cfg` (or `grub2/`), then `GRUB_CMDLINE_LINUX[_DEFAULT]` from
+   `/etc/default/grub`. `root=UUID=…` and `ro` are added if missing.
 
 Limitations (honest):
 
@@ -538,16 +553,17 @@ Limitations (honest):
   button is disabled — they cannot be kexec'd and must be **chainloaded by firmware**
   (use the GRUB "Boot an installed operating system" submenu at startup — see
   [§3](#3-booting-ironkey)).
-- The kernel command line is used **verbatim** (`root=<device> ro`). Per-distro details
-  (root by UUID, `resume=`, microcode loading, distro-specific flags) are **not** yet
-  auto-derived, so kexec of an arbitrary install is best-effort. If it fails, chainload
-  via GRUB instead.
+- If `/boot` is a separate partition, its `grub.cfg`/BLS entries are not read (only the
+  root volume is searched), and microcode is not loaded separately (most distros
+  include it in the initramfs). kexec is still best-effort; if it fails,
+  chainload via GRUB instead.
 
 ### Password reset
 
 Fill in **Username** and, optionally, a **New password** (leave the password blank to
-*clear/blank* the password). The target volume must be mounted **read-write** (set the
-*Mounted volume* path above).
+*clear/blank* the password). Set the *Mounted volume* path above (mounting fills it
+in). A read-only mount is remounted read-write just for the write. Recover any
+deleted files from this volume **first**.
 
 **Windows (local accounts):**
 
@@ -567,8 +583,8 @@ Fill in **Username** and, optionally, a **New password** (leave the password bla
    - With the password left blank: IronKey edits `<mount>/etc/shadow` directly to blank
      the account's password field.
 
-> Windows account listing/clearing and Linux reset all require the volume to be mounted
-> read-write. Use the Drives **MOUNT** button (read-write by default) first. For
+> Mount the volume with the Drives **MOUNT** button first (read-only; the reset
+> remounts it read-write only while writing). For
 > BitLocker-protected Windows volumes, unlock the drive first (see
 > [§7](#7-mounting-encrypted-and-foreign-volumes)).
 

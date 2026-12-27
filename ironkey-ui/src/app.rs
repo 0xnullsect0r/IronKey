@@ -454,8 +454,12 @@ impl IronKeyApp {
                         ironkey_mount::FsType::Auto,
                         ironkey_mount::MountOptions::default(),
                     ) {
-                        // Point the Recovery panel at what was just mounted.
-                        Ok(h) => self.recovery_mount = h.mount_point.display().to_string(),
+                        // Point the Recovery panel and the file browser at
+                        // what was just mounted.
+                        Ok(h) => {
+                            self.recovery_mount = h.mount_point.display().to_string();
+                            return self.update(Message::NavigateTo(h.mount_point));
+                        }
                         Err(e) => self.recovery_status = format!("Mount failed: {}", e),
                     }
                 }
@@ -842,14 +846,20 @@ impl IronKeyApp {
                         }
                         Modal::Passphrase { device, passphrase } => {
                             let device_path = std::path::PathBuf::from(format!("/dev/{}", device));
-                            let _ = ironkey_mount::mount(
+                            match ironkey_mount::mount(
                                 &device_path,
                                 ironkey_mount::FsType::Luks,
                                 ironkey_mount::MountOptions {
                                     passphrase: Some(passphrase),
                                     ..Default::default()
                                 },
-                            );
+                            ) {
+                                Ok(h) => {
+                                    self.recovery_mount = h.mount_point.display().to_string();
+                                    return self.update(Message::NavigateTo(h.mount_point));
+                                }
+                                Err(e) => self.recovery_status = format!("Unlock failed: {}", e),
+                            }
                         }
                         Modal::Shutdown => {
                             log::info!("Shutting down…");
@@ -1961,11 +1971,29 @@ fn boot_os_blocking(mut os: ironkey_recovery::DetectedOs, mount: String) -> Stri
             os.initrd = Some(initrd);
         }
     }
-    let cmdline = format!("root={} ro", os.device);
+    let root = uuid_of(&os.device)
+        .map(|u| format!("UUID={u}"))
+        .unwrap_or_else(|| os.device.clone());
+    let cmdline = if mount.is_empty() {
+        ironkey_recovery::bootos::finalize_cmdline(Vec::new(), &root)
+    } else {
+        ironkey_recovery::bootos::derive_kernel_cmdline(std::path::Path::new(&mount), &root)
+    };
+    log::info!("kexec command line: {cmdline}");
     match ironkey_recovery::bootos::kexec_boot(&os, &cmdline) {
         Ok(_) => format!("kexec boot of {} initiated", os.name),
         Err(e) => format!("Boot error: {}", e),
     }
+}
+
+/// Filesystem UUID of `device` (e.g. `/dev/sda2`), from `/dev/disk/by-uuid`.
+fn uuid_of(device: &str) -> Option<String> {
+    let target = std::fs::canonicalize(device).ok()?;
+    std::fs::read_dir("/dev/disk/by-uuid")
+        .ok()?
+        .filter_map(|e| e.ok())
+        .find(|e| std::fs::canonicalize(e.path()).ok().as_ref() == Some(&target))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
 }
 
 /// Human-readable suffix listing backups made by a password reset.

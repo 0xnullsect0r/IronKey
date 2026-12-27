@@ -227,10 +227,10 @@ pub fn find_kernel_initrd(root_mount: &Path) -> Option<(PathBuf, PathBuf)> {
 /// `kexec -e`, which replaces the running system. It therefore does not return
 /// on success.
 ///
-/// TODO: deriving the exact per-distro kernel command line (root=UUID=…,
-/// resume=, distro-specific flags) and loading CPU microcode is not yet
-/// automated — the supplied `cmdline` is used verbatim. Windows / macOS are not
-/// kexec-capable and must be chainloaded by firmware (not implemented here).
+/// Use [`derive_kernel_cmdline`] to build `cmdline` from the installed system's
+/// own boot configuration. CPU microcode is not loaded separately (most distros
+/// bundle it into the initramfs). Windows / macOS are not kexec-capable and
+/// must be chainloaded by firmware (GRUB "Boot an installed OS" menu).
 #[cfg(target_os = "linux")]
 pub fn kexec_boot(os: &DetectedOs, cmdline: &str) -> Result<()> {
     use std::process::Command;
@@ -271,6 +271,121 @@ pub fn kexec_boot(os: &DetectedOs, cmdline: &str) -> Result<()> {
     Ok(())
 }
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Kernel command line
+// ──────────────────────────────────────────────────────────────────────────────
+
+/// Drop tokens that only mean something to the original bootloader
+/// (`BOOT_IMAGE=`, `initrd=`) or that reference unexpanded GRUB/BLS variables.
+fn clean_cmdline_tokens<'a>(tokens: impl Iterator<Item = &'a str>) -> Vec<String> {
+    tokens
+        .filter(|t| !t.is_empty())
+        .filter(|t| !t.starts_with("BOOT_IMAGE=") && !t.starts_with("initrd="))
+        .filter(|t| !t.contains('$'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Kernel arguments from the first `linux`/`linuxefi` line of a grub.cfg
+/// (everything after the kernel path).
+pub fn cmdline_from_grub_cfg(cfg: &str) -> Option<Vec<String>> {
+    cfg.lines().map(str::trim).find_map(|l| {
+        let mut it = l.split_whitespace();
+        match it.next() {
+            Some("linux") | Some("linuxefi") | Some("linux16") => {
+                it.next()?; // kernel path
+                Some(clean_cmdline_tokens(it))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Kernel arguments from a Boot Loader Specification entry (`options …`).
+pub fn cmdline_from_bls_entry(entry: &str) -> Option<Vec<String>> {
+    entry.lines().map(str::trim).find_map(|l| {
+        l.strip_prefix("options")
+            .filter(|r| r.starts_with(char::is_whitespace))
+            .map(|r| clean_cmdline_tokens(r.split_whitespace()))
+    })
+}
+
+/// `GRUB_CMDLINE_LINUX` + `GRUB_CMDLINE_LINUX_DEFAULT` from /etc/default/grub.
+pub fn cmdline_from_default_grub(text: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut found = false;
+    for key in ["GRUB_CMDLINE_LINUX", "GRUB_CMDLINE_LINUX_DEFAULT"] {
+        let prefix = format!("{key}=");
+        if let Some(v) = text
+            .lines()
+            .map(str::trim)
+            .find_map(|l| l.strip_prefix(&prefix))
+        {
+            found = true;
+            let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
+            out.extend(clean_cmdline_tokens(v.split_whitespace()));
+        }
+    }
+    found.then_some(out)
+}
+
+/// Make sure the command line names the root filesystem and a mount mode.
+///
+/// `root` is what to use when no `root=` is present: `UUID=…` when known,
+/// otherwise the device path.
+pub fn finalize_cmdline(mut args: Vec<String>, root: &str) -> String {
+    if !args.iter().any(|a| a.starts_with("root=")) {
+        args.insert(0, format!("root={root}"));
+    }
+    if !args.iter().any(|a| a == "ro" || a == "rw") {
+        args.insert(1, "ro".to_string());
+    }
+    args.join(" ")
+}
+
+/// Build the kernel command line for kexec from the installed system mounted
+/// at `root_mount`, in order of preference: `/etc/kernel/cmdline`
+/// (kernel-install / systemd-boot), the first BLS entry under
+/// `/boot/loader/entries`, the first `linux` line of grub.cfg, then
+/// `/etc/default/grub`. `root` (`UUID=…` or a device path) is added when the
+/// configuration does not name a root filesystem itself.
+pub fn derive_kernel_cmdline(root_mount: &Path, root: &str) -> String {
+    let read = |rel: &str| std::fs::read_to_string(root_mount.join(rel)).ok();
+    let from_kernel_cmdline = || {
+        read("etc/kernel/cmdline")
+            .map(|t| clean_cmdline_tokens(t.split_whitespace()))
+            .filter(|v| !v.is_empty())
+    };
+    let from_bls = || {
+        let dir = root_mount.join("boot/loader/entries");
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "conf"))
+            .collect();
+        entries.sort();
+        // Newest kernel's entry sorts last.
+        entries.iter().rev().find_map(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|t| cmdline_from_bls_entry(&t))
+        })
+    };
+    let from_grub_cfg = || {
+        ["boot/grub/grub.cfg", "boot/grub2/grub.cfg"]
+            .iter()
+            .find_map(|p| read(p).and_then(|t| cmdline_from_grub_cfg(&t)))
+    };
+    let from_default = || read("etc/default/grub").and_then(|t| cmdline_from_default_grub(&t));
+
+    let args = from_kernel_cmdline()
+        .or_else(from_bls)
+        .or_else(from_grub_cfg)
+        .or_else(from_default)
+        .unwrap_or_default();
+    finalize_cmdline(args, root)
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn find_kernel_initrd(_root_mount: &Path) -> Option<(PathBuf, PathBuf)> {
     None
@@ -288,6 +403,67 @@ pub fn kexec_boot(_os: &DetectedOs, _cmdline: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grub_cfg_cmdline_skips_boot_image_and_vars() {
+        let cfg = "menuentry 'Debian' {\n\tlinux\t/boot/vmlinuz-6.1.0 BOOT_IMAGE=/vmlinuz root=UUID=abcd ro quiet $vt_handoff\n\tinitrd /boot/initrd.img\n}";
+        assert_eq!(
+            cmdline_from_grub_cfg(cfg).unwrap(),
+            vec!["root=UUID=abcd", "ro", "quiet"]
+        );
+    }
+
+    #[test]
+    fn bls_entry_options() {
+        let e = "title Fedora\nlinux /vmlinuz-6.8\noptions root=UUID=1234 ro rhgb quiet\n";
+        assert_eq!(
+            cmdline_from_bls_entry(e).unwrap(),
+            vec!["root=UUID=1234", "ro", "rhgb", "quiet"]
+        );
+        assert!(cmdline_from_bls_entry("optionsfoo bar").is_none());
+    }
+
+    #[test]
+    fn default_grub_combines_both_keys() {
+        let t = "GRUB_DEFAULT=0\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash\"\nGRUB_CMDLINE_LINUX=\"resume=UUID=ff\"\n";
+        assert_eq!(
+            cmdline_from_default_grub(t).unwrap(),
+            vec!["resume=UUID=ff", "quiet", "splash"]
+        );
+        assert!(cmdline_from_default_grub("GRUB_DEFAULT=0").is_none());
+    }
+
+    #[test]
+    fn finalize_adds_root_and_ro_only_when_missing() {
+        assert_eq!(finalize_cmdline(vec![], "UUID=x"), "root=UUID=x ro");
+        assert_eq!(
+            finalize_cmdline(vec!["quiet".into()], "/dev/sda2"),
+            "root=/dev/sda2 ro quiet"
+        );
+        assert_eq!(
+            finalize_cmdline(vec!["root=/dev/vg/root".into(), "rw".into()], "UUID=x"),
+            "root=/dev/vg/root rw"
+        );
+    }
+
+    #[test]
+    fn derive_prefers_etc_kernel_cmdline_then_falls_back() {
+        let dir = std::env::temp_dir().join(format!("ik-cmdline-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("etc/default")).unwrap();
+        std::fs::write(
+            dir.join("etc/default/grub"),
+            "GRUB_CMDLINE_LINUX=\"quiet\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            derive_kernel_cmdline(&dir, "UUID=u"),
+            "root=UUID=u ro quiet"
+        );
+        std::fs::create_dir_all(dir.join("etc/kernel")).unwrap();
+        std::fs::write(dir.join("etc/kernel/cmdline"), "root=UUID=k rw\n").unwrap();
+        assert_eq!(derive_kernel_cmdline(&dir, "UUID=u"), "root=UUID=k rw");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn parse_mixed_os_prober() {
