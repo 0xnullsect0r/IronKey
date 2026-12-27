@@ -477,7 +477,7 @@ ok "Kernel: $(basename $VMLINUZ)"
 # ── Step 6: Set up GRUB ──────────────────────────────────────────────────────
 info "Setting up GRUB…"
 mkdir -p "${ISO_DIR}/boot/grub"
-cp "$SCRIPT_DIR/grub/grub.cfg" "${ISO_DIR}/boot/grub/grub.cfg"
+cp "$SCRIPT_DIR/grub/grub.cfg" "$SCRIPT_DIR/grub/osmenu.cfg" "${ISO_DIR}/boot/grub/"
 
 # ── Step 7: Build hybrid ISO ─────────────────────────────────────────────────
 info "Building bootable hybrid ISO: $OUTPUT…"

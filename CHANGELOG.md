@@ -5,6 +5,16 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.7] - 2026-12-27
+
+### Fixed
+
+- In the v1.1.6 ISO, the "Boot an installed operating system" submenu was missing.
+  The ISO's GRUB flattened the function defined inside the submenu block, which
+  left a stray "on" entry at the top level. The scan now lives in
+  `/boot/grub/osmenu.cfg` and is sourced when the submenu opens; `$ik_disk` is
+  exported so the IronKey medium is still skipped.
+
 ## [1.1.6] - 2026-12-27
 
 ### Fixed
@@ -238,6 +248,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.7]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.7
 [1.1.6]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.6
 [1.1.5]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.5
 [1.1.4]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.4
