@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-27. Current release: **v1.1.12**.
+Last updated 2026-12-28. Current release: **v1.1.12**.
 
 ## State
 
@@ -55,6 +55,33 @@ a `.sha256` file (about 12 min).
 | Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
 | Windows password reset | yes (chntpw) | QEMU, v1.1.9 on an **NTFS** volume (ntfs-3g/fuseblk, as on real installs), and v1.1.8 on ext4, with a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+
+## Archive restore test (2026-12-28): PASS, nothing to fix
+
+I ran this from a fresh `git clone` of github.com/0xnullsect0r/IronKey at `7bd5c04` and the
+published v1.1.12 release asset. Nothing came from the local working copy.
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (fresh clone, clean target dir) | 200 passed, 0 failed |
+| `cargo fmt --check`, `cargo clippy --all-targets -D warnings` | clean (0 warnings) |
+| CI on main `7bd5c04` | success |
+| Open PRs | 0 |
+| Release v1.1.12 | Latest, ISO + `.sha256`; `sha256sum -c` OK |
+| `releases/latest` | redirects to `tag/v1.1.12` |
+| www.aricummings.com/ironkey | 200 (Download → `releases/latest`) |
+| Old site 0xnullsect0r.github.io/IronKey | 404 (removed) |
+| `scripts/qemu-smoke.sh --bios` | PASS |
+| UEFI GUI (QEMU virtio) | live: two screendumps 4 s apart differ |
+| Expand `/dev/vda` → MOUNT | "MOUNTED at /mnt/ironkey/vda" (ro); browser opens it |
+| EXTRACT ALL | "Extracted 3 files (109002 bytes)"; 3 files + 2 manifests in `/mnt/ironkey/recovered` |
+| Deleted file (GUI terminal) | `tsk_recover`: "Files Recovered: 1", content intact |
+| RESET LINUX PW `alice` + CONFIRM | "Reset Linux password for alice (backup: …)"; `alice::…`; volume back to `ro` |
+
+Booting an installed OS, Windows password reset and Secure Boot on this same
+v1.1.12 ISO were verified on 2026-12-27 (sections below). Still open, and only
+possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
+(that's the USB-stick agent's job).
 
 ## Verification of v1.1.12 (2026-12-27)
 
