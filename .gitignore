@@ -27,3 +27,4 @@ os/rootfs/vmlinuz
 .vscode/
 /target-bookworm
 /.cargo-bookworm
+.work/
