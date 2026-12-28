@@ -130,7 +130,11 @@ volume label `IRONKEY`.
 ### Requirements
 
 - An x86-64 machine (UEFI or legacy BIOS).
-- **Secure Boot must be disabled** — GRUB is not signed.
+- Secure Boot can stay **on**: IronKey boots via Microsoft-signed shim and
+  Debian-signed GRUB/kernel. With Secure Boot on, kernel lockdown applies: the
+  Recovery panel's kexec BOOT of an installed OS is refused (use the GRUB
+  "Boot an installed operating system" menu instead), and that menu offers fixed
+  entries rather than a full disk scan.
 - Set the USB as the first boot device in your firmware, or use the firmware's
   one-time boot menu.
 

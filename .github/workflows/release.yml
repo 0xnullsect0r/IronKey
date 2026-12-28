@@ -25,7 +25,8 @@ jobs:
             grub-pc-bin \
             grub-efi-amd64-bin \
             xorriso \
-            mtools
+            mtools \
+            dosfstools
 
       # Build the binary inside Debian bookworm so it links against the same
       # glibc (2.36) as the live image. Building on the ubuntu-latest host

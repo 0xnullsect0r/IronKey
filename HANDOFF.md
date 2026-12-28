@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-27. Current release: **v1.1.10**.
+Last updated 2026-12-27. Current release: **v1.1.11**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.10** is Latest (verified below; v1.1.10 = separate /boot for kexec + clippy-clean). The older release details that
+- **Release v1.1.11** is Latest (Secure Boot support; verified below). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -172,10 +172,13 @@ a `.sha256` file (about 12 min).
 - Windows reset is verified on real hives on NTFS, but not on a disk from an
   actual Windows install (hibernation/Fast Startup makes ntfs-3g refuse to write;
   the error message says so).
-- kexec with a separate `/boot` (v1.1.10: found via fstab) is unit-tested only,
-  not end-to-end in a VM. Encrypted/LVM roots need manual unlock first.
-- On a Secure Boot machine IronKey itself won't start (GRUB is unsigned), so the
-  shim entries in the boot menu are only there for completeness.
+- kexec with a separate `/boot`: verified in QEMU (2026-12-27). I moved Debian's
+  /boot to a second disk with an fstab entry; BOOT found it and Debian reached its
+  login prompt. Encrypted/LVM roots need a manual unlock first.
+- Secure Boot (v1.1.11): boots via shim and signed GRUB. With Secure Boot on, kexec from
+  the GUI is blocked by kernel lockdown, and the GRUB OS menu uses fixed entries
+  (Windows and distro shims) rather than a disk scan. I haven't tested chainloading
+  an installed OS with Secure Boot on.
 - Not yet tested on real hardware since the freeze fix.
 - (Closed 2026-12-27) The workspace is clippy-clean. Format and clippy (`-D warnings`)
   checks both block CI now.

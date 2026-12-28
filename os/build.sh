@@ -46,7 +46,7 @@ if ! _is_debian_based && [[ -z "${IRONKEY_DOCKER_INNER:-}" ]]; then
     info "Non-Debian host — running build inside debian:bookworm container…"
 
     # Build dependencies to install inside the container
-    BUILD_DEPS="debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools"
+    BUILD_DEPS="debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools"
 
     docker run --rm --privileged \
         -v "${REPO_ROOT}:${REPO_ROOT}" \
@@ -63,6 +63,7 @@ fi
 [[ $EUID -eq 0 ]] || err "Must be run as root"
 command -v debootstrap  >/dev/null || err "debootstrap not found (apt install debootstrap)"
 command -v mksquashfs   >/dev/null || err "mksquashfs not found (apt install squashfs-tools)"
+command -v mkfs.vfat    >/dev/null || err "mkfs.vfat not found (apt install dosfstools)"
 command -v grub-mkrescue>/dev/null || err "grub-mkrescue not found (apt install grub-pc-bin grub-efi-amd64-bin)"
 if [[ -z "${IRONKEY_PREBUILT:-}" ]]; then
     command -v cargo >/dev/null || err "cargo not found (install Rust via rustup)"
@@ -339,6 +340,26 @@ fetch ouch     "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-x8
 fetch xcp      "https://github.com/tarka/xcp/releases/download/xcp-v0.24.9/xcp-v0.24.9-x86_64-unknown-linux-gnu.tar.gz"
 RUSTEOF
 
+# ── Step 3a-ter-sb: Fetch Debian's signed EFI boot chain ─────────────────────
+# Secure Boot: Microsoft-signed shim → Debian-signed GRUB → Debian-signed
+# kernel (linux-image-amd64 in bookworm is already signed). The .debs are only
+# unpacked into the build dir (no maintainer scripts run, nothing installed in
+# the image); Step 8 puts the binaries on the ISO's EFI partition.
+info "Fetching signed shim + GRUB for Secure Boot…"
+SB_DIR="$BUILD_DIR/secureboot"
+mkdir -p "$SB_DIR"
+chroot "$ROOTFS_DIR" bash -c 'rm -rf /tmp/sb && mkdir -p /tmp/sb && cd /tmp/sb && \
+    apt-get download shim-signed shim-helpers-amd64-signed grub-efi-amd64-signed' \
+    || err "Could not download the signed EFI packages"
+for deb in "$ROOTFS_DIR"/tmp/sb/*.deb; do dpkg-deb -x "$deb" "$SB_DIR/root"; done
+rm -rf "$ROOTFS_DIR/tmp/sb"
+SB_SHIM="$SB_DIR/root/usr/lib/shim/shimx64.efi.signed"
+SB_MM="$SB_DIR/root/usr/lib/shim/mmx64.efi.signed"
+SB_GRUB="$SB_DIR/root/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed"
+for f in "$SB_SHIM" "$SB_MM" "$SB_GRUB"; do
+    [[ -f "$f" ]] || err "Signed EFI binary missing: $f"
+done
+
 # ── Step 3a-quater: Trim image size ──────────────────────────────────────────
 # gparted and its GTK stack are large; strip caches and documentation to keep
 # the ISO reasonable. This removes NOTHING the tools need to run — only apt
@@ -489,6 +510,44 @@ grub-mkrescue \
     --modules="iso9660 search search_label part_gpt part_msdos" \
     "$ISO_DIR" \
     -- -volid "IRONKEY" 2>&1 | tail -5
+
+# ── Step 8: Secure Boot EFI chain ────────────────────────────────────────────
+# Replace grub-mkrescue's unsigned EFI loader with shim (MS-signed) → Debian's
+# signed GRUB (gcdx64: finds the medium via /.disk/info and sources
+# /boot/grub/grub.cfg; its modules are built in, so the config's insmod lines
+# load nothing from disk). Both the El Torito EFI image (/efi.img, also the
+# USB ESP partition) and the ISO tree get the same files. Works with Secure
+# Boot on or off. BIOS boot is untouched.
+info "Installing the Secure Boot EFI chain…"
+echo "IronKey live ($(date -u +%Y-%m-%d))" > "$SB_DIR/info"
+SB_IMG="$SB_DIR/efi.img"
+rm -f "$SB_IMG"
+# Keep grub-mkrescue's own (unsigned, full-module) GRUB as grubfull.efi:
+# with Secure Boot off the signed GRUB chainloads it (x86_64-efi/grub.cfg).
+xorriso -osirrox on -indev "$OUTPUT" -extract /efi.img "$SB_DIR/mkrescue-efi.img" >/dev/null 2>&1
+mcopy -i "$SB_DIR/mkrescue-efi.img" ::/efi/boot/bootx64.efi "$SB_DIR/grubfull.efi"
+mkfs.vfat -C -n IRONKEY_EFI "$SB_IMG" 8192 >/dev/null
+mmd -i "$SB_IMG" ::/efi ::/efi/boot
+mcopy -i "$SB_IMG" "$SB_DIR/grubfull.efi" ::/efi/boot/grubfull.efi
+mcopy -i "$SB_IMG" "$SB_SHIM" ::/efi/boot/bootx64.efi
+mcopy -i "$SB_IMG" "$SB_GRUB" ::/efi/boot/grubx64.efi
+mcopy -i "$SB_IMG" "$SB_MM"   ::/efi/boot/mmx64.efi
+# Rebuild the ISO from its own tree with the same boot options grub-mkrescue
+# used (replaying them in place fails once efi.img changes size).
+SB_TREE="$SB_DIR/tree"
+xorriso -osirrox on -indev "$OUTPUT" -extract / "$SB_TREE" >/dev/null 2>&1
+chmod -R u+w "$SB_TREE"
+cp "$SB_IMG" "$SB_TREE/efi.img"
+cp "$SB_SHIM" "$SB_TREE/efi/boot/bootx64.efi"
+cp "$SB_GRUB" "$SB_TREE/efi/boot/grubx64.efi"
+cp "$SB_MM" "$SB_TREE/efi/boot/mmx64.efi"
+cp "$SB_DIR/grubfull.efi" "$SB_TREE/efi/boot/grubfull.efi"
+cp "$SB_DIR/info" "$SB_TREE/.disk/info"
+cp "$SCRIPT_DIR/grub/x86_64-efi-signed.cfg" "$SB_TREE/boot/grub/x86_64-efi/grub.cfg"
+mapfile -t SB_ARGS < <(xorriso -indev "$OUTPUT" -report_el_torito as_mkisofs 2>/dev/null)
+eval "xorriso -as mkisofs ${SB_ARGS[*]} -o '$OUTPUT.sb' '$SB_TREE'" 2>&1 | tail -3
+[[ -s "$OUTPUT.sb" ]] || err "Secure Boot remaster failed"
+mv -f "$OUTPUT.sb" "$OUTPUT"
 
 ok "ISO built: $OUTPUT ($(du -sh "$OUTPUT" | cut -f1))"
 

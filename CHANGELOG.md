@@ -5,6 +5,20 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.11] - 2026-12-27
+
+### Added
+
+- **Secure Boot.** UEFI now boots through Microsoft-signed shim, then Debian-signed
+  GRUB, then the Debian-signed kernel, so IronKey starts on machines with Secure
+  Boot on. With Secure Boot off, the signed GRUB hands over to IronKey's full GRUB,
+  so everything behaves as before, including the disk-scanning "Boot an installed
+  operating system" menu. With Secure Boot on, that menu offers fixed entries
+  (Windows Boot Manager and common distro shims) instead. Tested in QEMU with
+  OVMF and Microsoft keys enrolled ("Secure Boot is enabled", reaches the GUI)
+  and with Secure Boot off (shim, then full GRUB, then the disk scan lists the
+  installed Debian).
+
 ## [1.1.10] - 2026-12-27
 
 ### Added
@@ -284,6 +298,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.11]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.11
 [1.1.10]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.10
 [1.1.9]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.9
 [1.1.8]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.8
