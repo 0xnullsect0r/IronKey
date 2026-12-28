@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-27. Current release: **v1.1.11**.
+Last updated 2026-12-27. Current release: **v1.1.12**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.11** is Latest (Secure Boot support; verified below). The older release details that
+- **Release v1.1.12** is Latest (Secure Boot support; verified below). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -29,7 +29,7 @@ a `.sha256` file (about 12 min).
   returns 404 too), `docs/` and `pages.yml` are gone from the repo, and on
   2026-12-26 the leftover `github-pages` environment and its 18 deployments
   were deleted. The repo homepage points at aricummings.com/ironkey.
-- **USB stick (P515):** handled by the usb-stick agent (it should take the newest release).
+- **USB stick (P515):** owned by the usb-stick agent; it should copy the newest release (v1.1.12). This repo never writes the stick.
   Don't touch it from here.
 
 ## Features
@@ -55,6 +55,24 @@ a `.sha256` file (about 12 min).
 | Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
 | Windows password reset | yes (chntpw) | QEMU, v1.1.9 on an **NTFS** volume (ntfs-3g/fuseblk, as on real installs), and v1.1.8 on ext4, with a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+
+## Verification of v1.1.12 (2026-12-27)
+
+- Secure Boot, tested in QEMU (OVMF `OVMF_CODE.secboot.4m.fd` + vars with Microsoft
+  keys enrolled via `virt-fw-vars --secure-boot --enroll-redhat` from pip
+  `virt-firmware`): shim, then Debian-signed GRUB 2.06, then IronKey reaches the GUI.
+  The OS submenu lists Windows Boot Manager, 8 distro shims and UEFI Firmware
+  Settings with no errors. `debian (shimx64.efi)` chainloaded the attached
+  Debian 12, whose kernel reported "Secure boot enabled", and it reached the login prompt.
+- Secure Boot off: shim, then signed GRUB, which hands over (`x86_64-efi/grub.cfg`) to
+  IronKey's full GRUB 2.14 (`grubfull.efi`). The disk-scan submenu lists the
+  attached Debian's loaders as before.
+- Released v1.1.12 ISO, re-checked: Secure Boot on reaches the GUI ("Secure Boot is
+  enabled"); Secure Boot off, the disk-scan submenu lists Debian's loaders;
+  `qemu-smoke.sh --bios` PASS; `sha256sum -c` OK.
+- How the ISO is built: `os/build.sh` Step 3a-ter-sb fetches the signed debs in the
+  chroot; Step 8 rebuilds the ISO from its extracted tree with the boot options
+  grub-mkrescue used.
 
 ## Verification of v1.1.10 (2026-12-27)
 
@@ -175,10 +193,10 @@ a `.sha256` file (about 12 min).
 - kexec with a separate `/boot`: verified in QEMU (2026-12-27). I moved Debian's
   /boot to a second disk with an fstab entry; BOOT found it and Debian reached its
   login prompt. Encrypted/LVM roots need a manual unlock first.
-- Secure Boot (v1.1.11): boots via shim and signed GRUB. With Secure Boot on, kexec from
-  the GUI is blocked by kernel lockdown, and the GRUB OS menu uses fixed entries
-  (Windows and distro shims) rather than a disk scan. I haven't tested chainloading
-  an installed OS with Secure Boot on.
+- Secure Boot (v1.1.11/12) works. With Secure Boot on, kexec from the GUI is blocked by
+  kernel lockdown (use the GRUB menu instead), and the GRUB OS menu has fixed
+  search-on-select entries (Windows + 8 distro shims) instead of a disk scan, so
+  a distro not in that list isn't offered under Secure Boot.
 - Not yet tested on real hardware since the freeze fix.
 - (Closed 2026-12-27) The workspace is clippy-clean. Format and clippy (`-D warnings`)
   checks both block CI now.
