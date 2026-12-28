@@ -5,6 +5,16 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.12] - 2026-12-27
+
+### Fixed
+
+- Secure Boot on: the "Boot an installed operating system" submenu showed GRUB
+  syntax errors and a stray "on" entry. The signed GRUB (2.06) can't parse a
+  function defined inside an `if` block. The function is now defined at top
+  level, the fixed entries are written out one by one, and regexp is only used
+  when Secure Boot is off.
+
 ## [1.1.11] - 2026-12-27
 
 ### Added
@@ -298,6 +308,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.12]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.12
 [1.1.11]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.11
 [1.1.10]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.10
 [1.1.9]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.9
