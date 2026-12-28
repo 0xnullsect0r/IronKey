@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-28. Current release: **v1.1.12**.
+Last updated 2026-12-28. Current release: **v1.1.13**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.12** is Latest (Secure Boot support; verified below). The older release details that
+- **Release v1.1.13** is Latest (adds LVM/RAID; v1.1.12 adds Secure Boot; see below). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -55,6 +55,20 @@ a `.sha256` file (about 12 min).
 | Recover deleted files | yes | QEMU: `tsk_recover` in the GUI terminal, content intact; PhotoRec/foremost/TestDisk present |
 | Linux password reset | yes | QEMU, v1.1.4: shadow field blanked, backup made |
 | Windows password reset | yes (chntpw) | QEMU, v1.1.9 on an **NTFS** volume (ntfs-3g/fuseblk, as on real installs), and v1.1.8 on ext4, with a real Windows SAM/SYSTEM pair (regipy test data, `Windows/System32/config/` on a test disk): LIST WINDOWS ACCOUNTS shows Administrator, Guest and Preston (admin flags correct). CLEAR PW Preston + CONFIRM reports "Cleared … (backup: SAM.ironkey-backup-…, SYSTEM.ironkey-backup-…)". chntpw then says "No NT MD4 hash found … BLANK password", and the volume is back to read-only |
+
+## v1.1.13 (2026-12-28): LVM logical volumes and software RAID
+
+The full-project check found `lvm2` and `mdadm` missing from the image, and the
+Drives panel hid all device-mapper nodes, so volumes on LVM installs (Fedora,
+RHEL, Ubuntu's LVM layout) were unreachable. v1.1.13 installs both packages and
+lists LVM logical volumes (dm UUID `LVM-…`, labelled `LVM <vg>-<lv>`). CI is green
+with 201 tests, and the v1.1.13 ISO passes `sha256sum -c`.
+
+**Not yet verified in a VM:** on 2026-12-28 something on AriPC kept putting
+IronKey's QEMU processes into the stopped state (T, `do_signal_stop`); SIGCONT didn't keep them running. That looks
+like a host resource guard after the /tmp clean-up. Next step: boot v1.1.13 with a
+blank disk, create an LV in the GUI terminal (`pvcreate`/`vgcreate`/`lvcreate`/
+`mkfs.ext4`), press F5, and check that `LVM testvg-data` appears and mounts.
 
 ## Archive restore test (2026-12-28): PASS, nothing to fix
 
@@ -225,5 +239,6 @@ possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
   search-on-select entries (Windows + 8 distro shims) instead of a disk scan, so
   a distro not in that list isn't offered under Secure Boot.
 - Not yet tested on real hardware since the freeze fix.
+- v1.1.13 LVM listing still needs a QEMU check (see the v1.1.13 section).
 - (Closed 2026-12-27) The workspace is clippy-clean. Format and clippy (`-D warnings`)
   checks both block CI now.
