@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-app"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1875,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-browser"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-drives"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "log",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-mount"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "ironkey-drives",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-recovery"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-terminal"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "log",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "ironkey-ui"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5160,7 +5160,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "anyhow",
  "clap",

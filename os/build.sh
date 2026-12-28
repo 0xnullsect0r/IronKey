@@ -216,6 +216,7 @@ chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
 #   diagnostics : lsscsi lshw hwinfo smartmontools nvme-cli hdparm sdparm
 #                 sysstat iotop disktype file
 #   encryption  : cryptsetup dislocker hashdeep gnupg
+#   volumes     : lvm2 (LVM logical volumes), mdadm (software RAID)
 #   forensics   : testdisk extundelete ext4magic foremost scalpel safecopy
 #                 dc3dd sleuthkit binwalk binutils hexedit
 #   mounting    : fuse3 bindfs  (ntfs-3g above; ntfs3 is in-kernel)
@@ -247,7 +248,7 @@ chroot "$ROOTFS_DIR" env DEBIAN_FRONTEND=noninteractive \
         e2fsprogs dosfstools exfatprogs ntfs-3g btrfs-progs xfsprogs f2fs-tools \
         gddrescue dcfldd partclone rsync pv \
         lsscsi lshw hwinfo smartmontools nvme-cli hdparm sdparm sysstat iotop disktype file \
-        cryptsetup dislocker hashdeep gnupg \
+        cryptsetup dislocker hashdeep gnupg lvm2 mdadm \
         testdisk extundelete ext4magic foremost scalpel safecopy dc3dd sleuthkit binwalk binutils hexedit \
         fuse3 bindfs \
         grub-common grub2-common grub-pc-bin grub-efi-amd64-bin efibootmgr syslinux os-prober \

@@ -105,22 +105,47 @@ fn enumerate_drives_linux() -> Result<Vec<DriveInfo>> {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
 
-        // Skip virtual / irrelevant devices
-        if should_skip_device(&name) {
+        let sys_path = entry.path();
+        // LVM logical volumes are device-mapper nodes (dm-N); list them so the
+        // volumes of LVM installs (Fedora, RHEL, Ubuntu "LVM" layout) can be
+        // mounted. Other dm devices (LUKS mappings IronKey opens itself) stay
+        // hidden.
+        let lvm_name = name
+            .starts_with("dm-")
+            .then(|| lvm_volume_name(&sys_path))
+            .flatten();
+        if should_skip_device(&name) && lvm_name.is_none() {
             continue;
         }
 
-        let sys_path = entry.path();
         let device_path = PathBuf::from(format!("/dev/{}", name));
 
         match read_drive_info(&name, &sys_path, &device_path) {
-            Ok(drive) => drives.push(drive),
+            Ok(mut drive) => {
+                if let Some(lv) = lvm_name {
+                    drive.model = Some(format!("LVM {lv}"));
+                }
+                drives.push(drive)
+            }
             Err(e) => log::warn!("Failed to read drive {}: {}", name, e),
         }
     }
 
     drives.sort_by(|a, b| a.device.cmp(&b.device));
     Ok(drives)
+}
+
+/// The device-mapper name (e.g. `fedora-root`) if `sys_path` is an LVM
+/// logical volume (its dm UUID starts with `LVM-`).
+fn lvm_volume_name(sys_path: &Path) -> Option<String> {
+    let uuid = read_sys_str(&sys_path.join("dm/uuid"))?;
+    is_lvm_dm_uuid(&uuid).then(|| read_sys_str(&sys_path.join("dm/name")))?
+}
+
+/// LVM logical volumes have device-mapper UUIDs of the form `LVM-<vg><lv>`
+/// (snapshots/thin pools add a `-suffix`); LUKS mappings use `CRYPT-…`.
+fn is_lvm_dm_uuid(uuid: &str) -> bool {
+    uuid.starts_with("LVM-")
 }
 
 fn should_skip_device(name: &str) -> bool {
@@ -361,6 +386,15 @@ mod tests {
     #[test]
     fn format_size_gigabytes() {
         assert_eq!(format_size(500 * 1024 * 1024 * 1024), "500.0 GB");
+    }
+
+    #[test]
+    fn lvm_dm_uuid_detection() {
+        assert!(is_lvm_dm_uuid(
+            "LVM-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN"
+        ));
+        assert!(!is_lvm_dm_uuid("CRYPT-LUKS2-0123-luks-sda2"));
+        assert!(!is_lvm_dm_uuid(""));
     }
 
     #[test]

@@ -5,6 +5,17 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.13] - 2026-12-28
+
+### Fixed
+
+- **LVM and software RAID volumes couldn't be reached.** `lvm2` and `mdadm` weren't
+  in the image, and the Drives panel hid every device-mapper node, so the volumes
+  of LVM installs (Fedora, RHEL, Ubuntu's LVM layout) never appeared. Both packages
+  are now installed, and LVM logical volumes are listed (labelled `LVM <vg>-<lv>`)
+  and can be mounted and recovered like any other volume. LUKS mappings stay
+  hidden.
+
 ## [1.1.12] - 2026-12-27
 
 ### Fixed
@@ -308,6 +319,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.13]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.13
 [1.1.12]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.12
 [1.1.11]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.11
 [1.1.10]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.10
