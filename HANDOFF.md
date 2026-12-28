@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-28. Current release: **v1.1.13**.
+Last updated 2026-12-28 (afternoon). Current release: **v1.1.13**.
 
 ## State
 
@@ -29,7 +29,7 @@ a `.sha256` file (about 12 min).
   returns 404 too), `docs/` and `pages.yml` are gone from the repo, and on
   2026-12-26 the leftover `github-pages` environment and its 18 deployments
   were deleted. The repo homepage points at aricummings.com/ironkey.
-- **USB stick (P515):** owned by the usb-stick agent; it should copy the newest release (v1.1.12). This repo never writes the stick.
+- **USB stick (P515):** carries v1.1.13 (see "USB stick and watcher"). The usb-stick agent owns it; this repo never writes it.
   Don't touch it from here.
 
 ## Features
@@ -64,11 +64,28 @@ RHEL, Ubuntu's LVM layout) were unreachable. v1.1.13 installs both packages and
 lists LVM logical volumes (dm UUID `LVM-…`, labelled `LVM <vg>-<lv>`). CI is green
 with 201 tests, and the v1.1.13 ISO passes `sha256sum -c`.
 
-**Not yet verified in a VM:** on 2026-12-28 something on AriPC kept putting
-IronKey's QEMU processes into the stopped state (T, `do_signal_stop`); SIGCONT didn't keep them running. That looks
-like a host resource guard after the /tmp clean-up. Next step: boot v1.1.13 with a
-blank disk, create an LV in the GUI terminal (`pvcreate`/`vgcreate`/`lvcreate`/
-`mkfs.ext4`), press F5, and check that `LVM testvg-data` appears and mounts.
+**VM check: PASS (2026-12-28, Grace worker VM `agent-worker` 10.83.6.42, nested KVM).** AriPC was pausing
+QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum -c` OK):
+- LVM: test disk with PV, `testvg`, LV `data` (ext4 `LVMDATA`, containing `proof.txt`). The volume group auto-activated at
+  boot. Drives panel: `/dev/dm-0 [HDD] LVM testvg-data (200.0 MB)` → volume `/dev/dm-0 [LVMDATA]`.
+  MOUNT gave "MOUNTED at /mnt/ironkey/dm-0" and the browser showed `proof.txt`. Serial log (`tee /dev/ttyS0` from the
+  GUI terminal) showed `data testvg -wi-ao---- 200.00m`, `/dev/dm-0 /mnt/ironkey/dm-0 ext4 ro,relatime`,
+  `LVM-PROOF-1798481536`.
+- RAID1 (two virtio disks, mdadm 1.2 metadata): assembled at boot as `md127 : active (auto-read-only) raid1
+  vda[0] vdb[1] [UU]`, listed as `/dev/md127` in the Drives panel; `mount -o ro /dev/md127` → `RAID-PROOF-42`.
+  Arrays come up auto-read-only, so nothing is written to the evidence.
+- To repeat it on a Debian host: `apt install qemu-system-x86 ovmf socat imagemagick lvm2 mdadm`; `scripts/qemu-gui/vm.sh`
+  now finds Debian's OVMF (`/usr/share/OVMF/*_4M.fd`). Build the LVM/RAID images with `sudo losetup`.
+
+## USB stick and watcher
+
+- **P515 stick carries v1.1.13** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
+  GUI from the real stick in QEMU). Its `p515-watch.timer` auto-stages and verifies each new IronKey
+  release on the laptop.
+- **Real-hardware test** is the only open item, and only Ari can do it: tracked in GitHub issue #11 (checklist).
+  `scripts/ironkey-watch.sh` runs daily from `ironkey-watch.timer` (AriPC user systemd, 09:13).
+  It records the issue state, CI on main, the latest release and the stick copy in `.work/watch/STATUS.md`,
+  and calls notify-send when the issue closes, CI fails or the stick falls behind.
 
 ## Archive restore test (2026-12-28): PASS, nothing to fix
 
@@ -233,12 +250,12 @@ possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
   the error message says so).
 - kexec with a separate `/boot`: verified in QEMU (2026-12-27). I moved Debian's
   /boot to a second disk with an fstab entry; BOOT found it and Debian reached its
-  login prompt. Encrypted/LVM roots need a manual unlock first.
+  login prompt. LVM roots auto-activate (v1.1.13); a LUKS-encrypted root must be unlocked in the
+  Terminal (`cryptsetup open`) before DETECT/BOOT.
 - Secure Boot (v1.1.11/12) works. With Secure Boot on, kexec from the GUI is blocked by
   kernel lockdown (use the GRUB menu instead), and the GRUB OS menu has fixed
   search-on-select entries (Windows + 8 distro shims) instead of a disk scan, so
   a distro not in that list isn't offered under Secure Boot.
-- Not yet tested on real hardware since the freeze fix.
-- v1.1.13 LVM listing still needs a QEMU check (see the v1.1.13 section).
+- Not yet tested on real hardware since the freeze fix. OWNER-ONLY, tracked in issue #11 and watched daily.
 - (Closed 2026-12-27) The workspace is clippy-clean. Format and clippy (`-D warnings`)
   checks both block CI now.

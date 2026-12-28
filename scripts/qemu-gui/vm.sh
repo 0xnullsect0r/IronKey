@@ -11,13 +11,18 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 D="${IK_VM_DIR:-/tmp/ironkey-vm}"; mkdir -p "$D"
-OVMF=/usr/share/edk2/x64
+# OVMF firmware: Arch (edk2/x64, *.4m.fd) or Debian (OVMF, *_4M.fd) layout.
+if [[ -f /usr/share/edk2/x64/OVMF_CODE.4m.fd ]]; then
+    OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+else
+    OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
+fi
 case "${1:-}" in
 start)
-    cp "$OVMF/OVMF_VARS.4m.fd" "$D/vars.fd"; rm -f "$D/v.mon" "$D/v.qmp"
-    disk=(); [[ -n "${3:-}" ]] && disk=(-drive "file=$3,format=raw,if=virtio")
+    cp "$OVMF_VARS" "$D/vars.fd"; rm -f "$D/v.mon" "$D/v.qmp"
+    disk=(); [[ -n "${3:-}" ]] && disk=(-drive "file=$3,format=${IK_DISK_FORMAT:-raw},if=virtio")
     qemu-system-x86_64 -enable-kvm -m 3G -smp 2 \
-        -drive if=pflash,format=raw,readonly=on,file="$OVMF/OVMF_CODE.4m.fd" \
+        -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
         -drive if=pflash,format=raw,file="$D/vars.fd" \
         -cdrom "$2" "${disk[@]}" -vga virtio -usb -device usb-tablet -display none \
         -serial file:"$D/serial.log" -monitor unix:"$D/v.mon",server,nowait \
