@@ -77,6 +77,14 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 - To repeat it on a Debian host: `apt install qemu-system-x86 ovmf socat imagemagick lvm2 mdadm`; `scripts/qemu-gui/vm.sh`
   now finds Debian's OVMF (`/usr/share/OVMF/*_4M.fd`). Build the LVM/RAID images with `sudo losetup`.
 
+## Follow-up checks on v1.1.13 (2026-12-28, Grace)
+
+- **LVM root boot: PASS.** Debian 12 with its root on LVM and a separate `/boot`: DETECT INSTALLED OS listed
+  `/dev/mapper/ikdebvg-root`, and BOOT reached Debian's login prompt (`root=/dev/mapper/ikdebvg-root ro ...`).
+- **Encrypted volumes in the Drives panel: FAIL, open.** A LUKS test volume is listed with type `?` instead of
+  encrypted, so MOUNT reports "LUKS passphrase required" and never opens the passphrase prompt. Not fixed yet.
+  BitLocker depends on the same status check and hasn't been tested.
+
 ## USB stick and watcher
 
 - **P515 stick carries v1.1.13** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
@@ -245,6 +253,7 @@ possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
 
 ## Known gaps / next
 
+- **Open bug:** encrypted volumes are not recognised in the Drives panel (see "Follow-up checks on v1.1.13").
 - Windows reset is verified on real hives on NTFS, but not on a disk from an
   actual Windows install (hibernation/Fast Startup makes ntfs-3g refuse to write;
   the error message says so).
