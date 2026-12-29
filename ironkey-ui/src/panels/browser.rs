@@ -36,6 +36,15 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
     // Rename / new-folder inline inputs
     let inline_row: Element<Message> = view_inline_edit(app);
 
+    let error: Element<Message> = if app.browser_error().is_empty() {
+        Space::new().height(0).into()
+    } else {
+        text(app.browser_error())
+            .size(12)
+            .color(theme::ACCENT_DANGER)
+            .into()
+    };
+
     // File list
     let file_list = view_file_list(app);
 
@@ -45,6 +54,7 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
         breadcrumb,
         toolbar,
         inline_row,
+        error,
         search_bar,
         Space::new().height(4),
         file_list,
@@ -199,7 +209,7 @@ fn view_file_list(app: &IronKeyApp) -> Element<'_, Message> {
 
     let mut rows: Vec<Element<Message>> = vec![header.into()];
 
-    if app.files().is_empty() && !app.current_path().as_os_str().is_empty() {
+    if app.files().is_empty() && app.browser_error().is_empty() {
         rows.push(
             text("(empty directory)")
                 .size(12)

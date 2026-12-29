@@ -5,6 +5,21 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.17] - 2026-12-28
+
+### Fixed
+
+- **File browser: Copy, Cut, Rename, Delete and Props now work.** A click always opened the
+  entry, so nothing could be selected and the buttons stayed disabled. Click once to select,
+  again to open.
+- Paste and Rename never overwrite an existing file. Pasting a file into its own folder
+  would have emptied it.
+- Delete asks for confirmation.
+- Failures are shown in the browser. They were only logged, and a folder that couldn't be
+  read looked empty.
+- `/` is listed at startup instead of "(empty directory)", and closing the search brings
+  the folder back. Search results show their real type and size.
+
 ## [1.1.16] - 2026-12-28
 
 ### Fixed
@@ -362,6 +377,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.17]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.17
 [1.1.16]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.16
 [1.1.15]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.15
 [1.1.14]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.14

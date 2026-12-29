@@ -40,6 +40,10 @@ pub enum ClipboardOp {
 
 #[derive(Debug, Clone)]
 pub enum Modal {
+    DeleteFile {
+        path: std::path::PathBuf,
+        message: String,
+    },
     Format {
         device: String,
         confirm_text: String,
@@ -150,7 +154,7 @@ pub enum Message {
     ModalCancel,
     // Browser panel
     NavigateTo(std::path::PathBuf),
-    FilesLoaded(Vec<FileEntry>),
+    FilesLoaded(Result<Vec<FileEntry>, String>),
     FileSelected(usize),
     FileActivated(usize),
     // File operations
@@ -214,6 +218,8 @@ pub struct IronKeyApp {
 
     // Browser panel
     current_path: std::path::PathBuf,
+    /// Last failed browser operation, shown in the panel until the next one.
+    browser_error: String,
     files: Vec<FileEntry>,
     selected_file: Option<usize>,
     search_open: bool,
@@ -309,6 +315,7 @@ impl IronKeyApp {
             selected_partition: None,
             current_path: std::path::PathBuf::from("/"),
             files: Vec::new(),
+            browser_error: String::new(),
             selected_file: None,
             search_open: false,
             search_query: String::new(),
@@ -346,7 +353,8 @@ impl IronKeyApp {
             Message::DrivesLoaded,
         );
 
-        (app, drives_task)
+        let files_task = load_directory(app.current_path.clone());
+        (app, Task::batch([drives_task, files_task]))
     }
 
     /// Update function: handle messages and produce tasks.
@@ -374,10 +382,7 @@ impl IronKeyApp {
 
             Message::Refresh => {
                 let path = self.current_path.clone();
-                let files_task = Task::perform(
-                    async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
-                    Message::FilesLoaded,
-                );
+                let files_task = load_directory(path);
                 let drives_task = Task::perform(
                     async { ironkey_drives::enumerate_drives().unwrap_or_default() },
                     Message::DrivesLoaded,
@@ -861,6 +866,13 @@ impl IronKeyApp {
                                 Err(e) => self.recovery_status = format!("Unlock failed: {}", e),
                             }
                         }
+                        Modal::DeleteFile { path, .. } => {
+                            self.browser_error.clear();
+                            if let Err(e) = ironkey_browser::ops::delete_file(&path) {
+                                self.browser_error = format!("Delete failed: {e:#}");
+                            }
+                            return load_directory(self.current_path.clone());
+                        }
                         Modal::Shutdown => {
                             log::info!("Shutting down…");
                             let _ = std::process::Command::new("poweroff").status();
@@ -882,15 +894,19 @@ impl IronKeyApp {
 
             Message::NavigateTo(path) => {
                 self.cancel_inline_edits();
+                self.browser_error.clear();
                 self.current_path = path.clone();
-                Task::perform(
-                    async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
-                    Message::FilesLoaded,
-                )
+                load_directory(path)
             }
 
-            Message::FilesLoaded(files) => {
-                self.files = files;
+            Message::FilesLoaded(result) => {
+                self.files = match result {
+                    Ok(files) => files,
+                    Err(e) => {
+                        self.browser_error = e;
+                        Vec::new()
+                    }
+                };
                 self.selected_file = None;
                 Task::none()
             }
@@ -902,7 +918,11 @@ impl IronKeyApp {
                 Task::none()
             }
 
+            // First click selects, a click on the selected entry opens it.
             Message::FileActivated(idx) => {
+                if self.selected_file != Some(idx) {
+                    return self.update(Message::FileSelected(idx));
+                }
                 if let Some(entry) = self.files.get(idx) {
                     if entry.is_dir() {
                         return self.update(Message::NavigateTo(entry.path.clone()));
@@ -939,47 +959,37 @@ impl IronKeyApp {
                         src.file_name()
                             .unwrap_or_else(|| std::ffi::OsStr::new("file")),
                     );
+                    self.browser_error.clear();
                     match op {
                         ClipboardOp::Copy => {
                             if let Err(e) = ironkey_browser::ops::copy_file(&src, &dst) {
-                                log::error!("Copy failed: {}", e);
+                                self.browser_error = format!("Copy failed: {e:#}");
                             }
                         }
                         ClipboardOp::Cut => {
                             if let Err(e) = ironkey_browser::ops::move_file(&src, &dst) {
-                                log::error!("Move failed: {}", e);
+                                self.browser_error = format!("Move failed: {e:#}");
                             }
                             self.clipboard = None;
                         }
                     }
                     let path = self.current_path.clone();
-                    return Task::perform(
-                        async move {
-                            ironkey_browser::listing::list_directory(&path).unwrap_or_default()
-                        },
-                        Message::FilesLoaded,
-                    );
+                    return load_directory(path);
                 }
                 Task::none()
             }
 
             Message::FileDeleteSelected => {
-                if let Some(idx) = self.selected_file {
-                    if let Some(entry) = self.files.get(idx).cloned() {
-                        match ironkey_browser::ops::delete_file(&entry.path) {
-                            Ok(_) => {
-                                self.selected_file = None;
-                                let path = self.current_path.clone();
-                                return Task::perform(
-                                    async move {
-                                        ironkey_browser::listing::list_directory(&path)
-                                            .unwrap_or_default()
-                                    },
-                                    Message::FilesLoaded,
-                                );
-                            }
-                            Err(e) => log::error!("Delete failed: {}", e),
-                        }
+                // Not while another dialog is open: the Delete key gets here too.
+                if self.modal.is_none() {
+                    if let Some(entry) = self.selected_file.and_then(|i| self.files.get(i)) {
+                        self.modal = Some(Modal::DeleteFile {
+                            message: format!(
+                                "Delete {}?\nThis cannot be undone.",
+                                entry.path.display()
+                            ),
+                            path: entry.path.clone(),
+                        });
                     }
                 }
                 Task::none()
@@ -1002,25 +1012,21 @@ impl IronKeyApp {
 
             Message::FileRenameCommit => {
                 if let Some(idx) = self.rename_index {
+                    self.browser_error.clear();
                     let new_name = self.rename_input.trim().to_string();
                     if !new_name.is_empty() {
                         if let Some(entry) = self.files.get(idx) {
                             if let Err(e) =
                                 ironkey_browser::ops::rename_file(&entry.path, &new_name)
                             {
-                                log::error!("Rename failed: {}", e);
+                                self.browser_error = format!("Rename failed: {e:#}");
                             }
                         }
                     }
                     self.rename_index = None;
                     self.rename_input.clear();
                     let path = self.current_path.clone();
-                    return Task::perform(
-                        async move {
-                            ironkey_browser::listing::list_directory(&path).unwrap_or_default()
-                        },
-                        Message::FilesLoaded,
-                    );
+                    return load_directory(path);
                 }
                 Task::none()
             }
@@ -1042,20 +1048,18 @@ impl IronKeyApp {
             }
 
             Message::FileNewFolderCommit => {
+                self.browser_error.clear();
                 let name = self.new_folder_input.trim().to_string();
                 if !name.is_empty() {
                     let dir_path = self.current_path.join(&name);
                     if let Err(e) = ironkey_browser::ops::create_directory(&dir_path) {
-                        log::error!("New folder failed: {}", e);
+                        self.browser_error = format!("New folder failed: {e:#}");
                     }
                 }
                 self.new_folder_active = false;
                 self.new_folder_input.clear();
                 let path = self.current_path.clone();
-                Task::perform(
-                    async move { ironkey_browser::listing::list_directory(&path).unwrap_or_default() },
-                    Message::FilesLoaded,
-                )
+                load_directory(path)
             }
 
             Message::FilePropertiesSelected => {
@@ -1125,7 +1129,12 @@ impl IronKeyApp {
                 self.search_open = !self.search_open;
                 self.search_query.clear();
                 self.focused_pane = PaneKind::Browser;
-                Task::none()
+                // Closing the search brings the folder back.
+                if self.search_open {
+                    Task::none()
+                } else {
+                    load_directory(self.current_path.clone())
+                }
             }
 
             Message::SearchQueryChanged(q) => {
@@ -1134,6 +1143,7 @@ impl IronKeyApp {
             }
 
             Message::SearchSubmit => {
+                self.browser_error.clear();
                 let opts = ironkey_browser::search::SearchOpts {
                     name_glob: Some(self.search_query.clone()),
                     max_depth: Some(3),
@@ -1143,26 +1153,11 @@ impl IronKeyApp {
                 Task::perform(
                     async move {
                         let results = ironkey_browser::search::search_directory(&root, &opts)
-                            .unwrap_or_default();
-                        results
+                            .map_err(|e| format!("Search failed: {e:#}"))?;
+                        Ok(results
                             .into_iter()
-                            .map(|r| ironkey_browser::listing::FileEntry {
-                                name: r
-                                    .path
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().to_string())
-                                    .unwrap_or_default(),
-                                path: r.path.clone(),
-                                kind: ironkey_browser::listing::FileKind::RegularFile,
-                                size: 0,
-                                modified: None,
-                                permissions: String::new(),
-                                extension: r
-                                    .path
-                                    .extension()
-                                    .map(|e| e.to_string_lossy().to_lowercase()),
-                            })
-                            .collect::<Vec<_>>()
+                            .map(|r| ironkey_browser::listing::entry_for_path(&r.path))
+                            .collect())
                     },
                     Message::FilesLoaded,
                 )
@@ -1673,6 +1668,7 @@ impl IronKeyApp {
             Modal::Passphrase { device, passphrase } => {
                 crate::modals::passphrase::view(device, passphrase)
             }
+            Modal::DeleteFile { message, .. } => crate::modals::confirm::view("DELETE", message),
             Modal::Confirm { title, message } => crate::modals::confirm::view(title, message),
             Modal::Progress {
                 operation,
@@ -1924,6 +1920,9 @@ impl IronKeyApp {
     pub fn current_path(&self) -> &std::path::Path {
         &self.current_path
     }
+    pub fn browser_error(&self) -> &str {
+        &self.browser_error
+    }
     pub fn files(&self) -> &[FileEntry] {
         &self.files
     }
@@ -1991,6 +1990,15 @@ impl IronKeyApp {
 // ──────────────────────────────────────────────────────────────────────────────
 // Utility
 // ──────────────────────────────────────────────────────────────────────────────
+
+/// List `path` in the background. A failure is reported, not shown as an empty
+/// folder, which on a damaged disk would look like lost files.
+fn load_directory(path: std::path::PathBuf) -> Task<Message> {
+    Task::perform(
+        async move { ironkey_browser::listing::list_directory(&path).map_err(|e| format!("{e:#}")) },
+        Message::FilesLoaded,
+    )
+}
 
 /// Attempt to boot a detected OS via kexec (Linux only).
 ///

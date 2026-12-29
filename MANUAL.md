@@ -405,7 +405,8 @@ opens at `/`.
 
 - A **breadcrumb bar** at the top shows the current path; click any segment to jump to
   it.
-- Click a **directory** to enter it; click a **file** to open it in the viewer.
+- **Click once to select** an entry; click it again (or double-click) to open it: a
+  directory is entered, a file opens in the viewer.
 - Files list with icon, name, size, modified time, and permissions. Directories are
   tinted a different color. The list distinguishes directories, symlinks, regular
   files, and "other".
@@ -419,7 +420,7 @@ opens at `/`.
 | Cut | `Ctrl+X` | Cut selected file to the clipboard |
 | Paste | `Ctrl+V` | Paste into the current directory |
 | Rename | `F2` | Inline rename of the selected file |
-| Delete | `Delete` | Delete the selected file |
+| Delete | `Delete` | Delete the selected file, after a confirmation |
 | Props | — | Show file properties modal |
 
 Behaviour notes:
@@ -429,6 +430,10 @@ Behaviour notes:
   back to copy-then-delete across filesystems.
 - **Delete is non-recursive for directories** — a directory must be empty to delete it
   from the GUI. Use the terminal (`rm -rf`, aliased `rmrf`) to remove a non-empty tree.
+- **Nothing is ever overwritten.** Paste and Rename refuse if the name is already taken.
+- **Only files are copied**, not folders; use **EXTRACT ALL** or the terminal for those.
+- If something fails, such as writing to a read-only volume or reading a damaged folder,
+  the reason is shown in red above the list.
 - After any operation the directory listing refreshes automatically.
 
 ### Search

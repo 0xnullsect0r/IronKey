@@ -96,34 +96,7 @@ pub fn list_directory(directory: &Path) -> Result<Vec<FileEntry>> {
             },
         };
 
-        let kind = if metadata.is_symlink() {
-            FileKind::Symlink
-        } else if metadata.is_dir() {
-            FileKind::Directory
-        } else if metadata.is_file() {
-            FileKind::RegularFile
-        } else {
-            FileKind::Other
-        };
-
-        let modified = metadata.modified().ok().map(DateTime::<Local>::from);
-
-        let permissions = format_permissions(&metadata);
-        let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-
-        entries.push(FileEntry {
-            name,
-            path,
-            kind,
-            size: if metadata.is_file() {
-                metadata.len()
-            } else {
-                0
-            },
-            modified,
-            permissions,
-            extension,
-        });
+        entries.push(file_entry(path, name, &metadata));
     }
 
     // Sort: directories first, then by name (case-insensitive)
@@ -134,6 +107,53 @@ pub fn list_directory(directory: &Path) -> Result<Vec<FileEntry>> {
     });
 
     Ok(entries)
+}
+
+/// Describe one entry from its own metadata.
+fn file_entry(path: PathBuf, name: String, metadata: &fs::Metadata) -> FileEntry {
+    let kind = if metadata.is_symlink() {
+        FileKind::Symlink
+    } else if metadata.is_dir() {
+        FileKind::Directory
+    } else if metadata.is_file() {
+        FileKind::RegularFile
+    } else {
+        FileKind::Other
+    };
+    FileEntry {
+        name,
+        kind,
+        size: if metadata.is_file() {
+            metadata.len()
+        } else {
+            0
+        },
+        modified: metadata.modified().ok().map(DateTime::<Local>::from),
+        permissions: format_permissions(metadata),
+        extension: path.extension().map(|e| e.to_string_lossy().to_lowercase()),
+        path,
+    }
+}
+
+/// Entry for a single path, such as a search result. If it can't be read, the
+/// name is still listed.
+pub fn entry_for_path(path: &Path) -> FileEntry {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    match fs::symlink_metadata(path) {
+        Ok(m) => file_entry(path.to_path_buf(), name, &m),
+        Err(_) => FileEntry {
+            name,
+            path: path.to_path_buf(),
+            kind: FileKind::Other,
+            size: 0,
+            modified: None,
+            permissions: String::new(),
+            extension: None,
+        },
+    }
 }
 
 /// Return the target of a symbolic link without following it, or `None` if

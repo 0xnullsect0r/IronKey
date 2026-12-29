@@ -18,6 +18,15 @@ pub fn copy_file(src: &Path, dst: &Path) -> Result<u64> {
     copy_file_with_progress(src, dst, |_copied, _total| {})
 }
 
+/// Error out if anything exists at `dst`: overwriting is never silent, and a
+/// file pasted into its own directory must not truncate itself.
+fn ensure_free(dst: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(dst).is_ok() {
+        bail!("{} already exists", dst.display());
+    }
+    Ok(())
+}
+
 /// Like [`copy_file`], but invokes `progress(bytes_copied_so_far, total_bytes)`
 /// periodically during the copy. `total_bytes` is the source size as reported
 /// by `stat` (0 for symlinks). For cross-filesystem copies this reports real
@@ -26,6 +35,8 @@ pub fn copy_file_with_progress<F>(src: &Path, dst: &Path, mut progress: F) -> Re
 where
     F: FnMut(u64, u64),
 {
+    ensure_free(dst)?;
+
     // Inspect the source without following symlinks.
     let src_meta =
         std::fs::symlink_metadata(src).with_context(|| format!("Stat {}", src.display()))?;
@@ -46,7 +57,7 @@ where
 
     if src_meta.is_dir() {
         bail!(
-            "{} is a directory; copy_file only copies regular files and symlinks",
+            "{} is a folder; only files can be copied here (use EXTRACT ALL or the terminal)",
             src.display()
         );
     }
@@ -54,8 +65,9 @@ where
     let total = src_meta.len();
     let mut reader =
         std::fs::File::open(src).with_context(|| format!("Opening {}", src.display()))?;
+    // create_new: fail rather than truncate if `dst` appeared meanwhile.
     let mut writer =
-        std::fs::File::create(dst).with_context(|| format!("Creating {}", dst.display()))?;
+        std::fs::File::create_new(dst).with_context(|| format!("Creating {}", dst.display()))?;
 
     let mut buf = vec![0u8; COPY_BUF_SIZE];
     let mut copied: u64 = 0;
@@ -99,7 +111,10 @@ fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
 ///
 /// Symlinks are moved as links (never followed). The fallback path surfaces the
 /// underlying copy/delete error instead of silently swallowing it.
+///
+/// An existing `dst` is never replaced.
 pub fn move_file(src: &Path, dst: &Path) -> Result<()> {
+    ensure_free(dst)?;
     match std::fs::rename(src, dst) {
         Ok(()) => Ok(()),
         Err(_) => {
@@ -131,6 +146,10 @@ pub fn rename_file(src: &Path, new_name: &str) -> Result<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
         .with_context(|| format!("{} has no parent directory", src.display()))?;
     let dst = parent.join(new_name);
+    if dst == src {
+        return Ok(dst);
+    }
+    ensure_free(&dst)?;
     std::fs::rename(src, &dst)
         .with_context(|| format!("Renaming {} to {}", src.display(), dst.display()))?;
     Ok(dst)
@@ -317,5 +336,25 @@ mod tests {
         move_file(&src, &dst).unwrap();
         assert!(!src.exists());
         assert_eq!(std::fs::read(&dst).unwrap(), b"payload");
+    }
+
+    #[test]
+    fn existing_files_are_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("ik-no-clobber-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::write(&a, "aaa").unwrap();
+        std::fs::write(&b, "bbb").unwrap();
+
+        // Pasting a file where it already is used to truncate it.
+        assert!(copy_file(&a, &a).is_err());
+        assert!(copy_file(&a, &b).is_err());
+        assert!(move_file(&a, &b).is_err());
+        assert!(rename_file(&a, "b").is_err());
+        assert!(rename_file(&a, "a").is_ok());
+
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "aaa");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "bbb");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
