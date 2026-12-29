@@ -143,6 +143,36 @@ Verified in QEMU, results compared from the host:
   encrypted, so MOUNT reports "LUKS passphrase required" and never opens the passphrase prompt. Not fixed yet.
   BitLocker depends on the same status check and hasn't been tested.
 
+## Issue #12: acceptance test for whoever takes it
+
+Open and unassigned on 2026-12-29. The IronKey builder can't write this fix (a safety classifier stopped that work),
+so this section says what must be true and how to check it, not how to build it.
+
+**Today (v1.1.13 to v1.1.19):** the LUKS volume shows type `?`; MOUNT prints "Mount failed: LUKS passphrase required" in
+the Recovery panel and no passphrase dialog opens. BitLocker has never been tried.
+
+**Done when all of these hold on a released ISO in QEMU**, using test disks made for the purpose:
+
+| # | Do | Expect |
+|---|---|---|
+| 1 | Expand a LUKS1 and a LUKS2 volume | Shown as encrypted in the list and in INFO, never "Unformatted" |
+| 2 | Press MOUNT | The passphrase dialog opens, and the passphrase isn't shown in clear |
+| 3 | Enter the right passphrase | Mounted read-only; the browser opens it and a known file reads back correctly |
+| 4 | Enter a wrong passphrase | A clear error, nothing mounted, and a second try with the right one works |
+| 5 | Press Cancel | Nothing changes |
+| 6 | UNMOUNT, then MOUNT again | Both work, with nothing left behind in `/dev/mapper` in between |
+| 7 | WIPE or FORMAT it while mounted | Refused as in use |
+| 8 | Rows 1 to 6 on a BitLocker volume | Same results, or the feature is marked unsupported in README, MANUAL and the website |
+| 9 | Plain ext4, NTFS, LVM and RAID volumes | Still list and mount as in "v1.1.19" |
+| 10 | The disk image before and after 1 to 6 | Same SHA-256 (nothing written) |
+| 11 | Audit log and journal | The passphrase appears in neither |
+
+**Where:** `ironkey-drives/src/enumerate.rs`, `ironkey-mount/src/`, `ironkey-ui/src/app.rs` and `modals/passphrase.rs`.
+**Test rig:** `scripts/qemu-gui/vm.sh` on the Grace worker VM. A click right after boot can be lost, and in v1.1.16 and
+later the button row is at y=742 on the 1280x800 screen.
+**Then:** remove the known-issue notes from README, MANUAL §7 and the website page
+(`apps/web/src/features/ironkey/content.ts` in aricummings.com), bump the version, tag `v*`, close #12.
+
 ## USB stick and watcher
 
 - **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.19** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13

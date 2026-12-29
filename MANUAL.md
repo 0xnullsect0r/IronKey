@@ -382,7 +382,10 @@ alias.
 
 ### APFS (macOS)
 
-APFS containers (detected by the `NXSB` signature) are mounted with **`apfs-fuse`**,
+> **Not included in the ISO:** `apfs-fuse` isn't packaged in Debian bookworm, so APFS volumes
+> don't mount unless you add it to the image yourself.
+
+With it, APFS containers (detected by the `NXSB` signature) are mounted with **`apfs-fuse`**,
 **read-only** (`-o allow_other`). This is the correct and expected behaviour — the
 driver is read-only on non-Apple systems, which also makes APFS mounts inherently
 forensically safe. Terminal alias: `mount-apfs`.
@@ -673,7 +676,8 @@ the safe-video entry, which falls back to console text output.
 
 ### It won't boot at all / firmware ignores the USB
 
-- Confirm **Secure Boot is disabled** (GRUB is unsigned — this is the most common cause).
+- If the firmware rejects the stick with Secure Boot on, look for a setting that allows the
+  "Microsoft 3rd-party UEFI CA", or turn Secure Boot off.
 - Confirm the USB is first in the boot order, or use the one-time boot menu.
 - Re-flash: a truncated/corrupt write is common. Verify the ISO checksum before
   flashing (`sha256sum -c`).
@@ -762,7 +766,7 @@ The authoritative list is `os/tools-manifest.toml`. Categories shipped on the im
 | **Diagnostics** | `smartmontools` (`smartctl`), `nvme-cli`, `hdparm`, `sdparm`, `lsscsi`, `lshw`, `hwinfo`, `sysstat` (`iostat`), `iotop`, `disktype`, `file` |
 | **Encryption** | `cryptsetup` (LUKS), `dislocker` (BitLocker), `hashdeep`, `gnupg`, `age` |
 | **Forensics / recovery** | `testdisk`, `photorec`, `foremost`, `scalpel`, `sleuthkit`, `extundelete`, `ext4magic`, `binwalk`, `hexedit`, `chntpw` |
-| **Mounting** | `fuse3`, `bindfs`, `apfs-fuse` (APFS, read-only), `ntfs-3g` |
+| **Mounting** | `fuse3`, `bindfs`, `ntfs-3g` |
 | **Boot / rescue** | `grub` (pc + efi), `efibootmgr`, `syslinux`, `os-prober`, `kexec-tools` |
 | **System** | `htop`, `lsof`, `psmisc`, `strace`, `pciutils` (`lspci`), `usbutils` (`lsusb`) |
 | **Editors / text** | `nano`, `vim`, `micro`, `jq`, `gawk` |

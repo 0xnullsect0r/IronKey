@@ -37,7 +37,7 @@ It mounts LUKS, NTFS, and BitLocker volumes (and APFS where `apfs-fuse` is avail
 | **File recovery & carving** | Error-tolerant imaging with `ddrescue` and signature carving with `photorec`, `foremost`, and `testdisk`; plus extract-all to copy every file off a mounted volume to a destination directory. |
 | **Boot an installed OS** | Detect host-installed operating systems with `os-prober`, `kexec` into a detected Linux install, or chainload Windows / other bootloaders from the GRUB rescue submenu. |
 | **LUKS 1/2** | Unlock and mount LUKS-encrypted volumes with passphrase. Known issue: not working from the Drives panel yet ([#12](https://github.com/0xnullsect0r/IronKey/issues/12)). |
-| **NTFS** | Read/write NTFS via `ntfs-3g`. |
+| **NTFS** | Mounted read-only like every volume; written only for a password reset, via `ntfs-3g`. |
 | **APFS** | Read APFS volumes (macOS drives) via `apfs-fuse`. *(Not packaged in Debian bookworm — see the Pre-installed Tools notes; add it to the image yourself for APFS support.)* |
 | **BitLocker** | Mount BitLocker volumes via `dislocker`. Not tested yet; probably affected by [#12](https://github.com/0xnullsect0r/IronKey/issues/12). |
 | **SMART** | Per-drive SMART attribute table, health status, reallocated sectors, temperature. |
@@ -117,7 +117,7 @@ This compiles the Rust binary, builds the ISO inside a Docker container (handles
 
 - x86-64 machine
 - UEFI or legacy BIOS
-- **Secure Boot must be disabled** (GRUB is not signed)
+- Secure Boot can stay on (Microsoft-signed shim, Debian-signed GRUB and kernel)
 - Set USB as the first boot device in your firmware
 
 ---
