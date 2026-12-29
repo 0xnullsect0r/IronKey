@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-28 (afternoon). Current release: **v1.1.16**.
+Last updated 2026-12-28 (afternoon). Current release: **v1.1.18**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.16** is Latest (see "v1.1.14 to v1.1.16"). The older release details that
+- **Release v1.1.18** is Latest (see "v1.1.17 and v1.1.18"). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -77,6 +77,17 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 - To repeat it on a Debian host: `apt install qemu-system-x86 ovmf socat imagemagick lvm2 mdadm`; `scripts/qemu-gui/vm.sh`
   now finds Debian's OVMF (`/usr/share/OVMF/*_4M.fd`). Build the LVM/RAID images with `sudo losetup`.
 
+## v1.1.17 and v1.1.18 (2026-12-28, Grace): file browser and hidden failures
+
+- v1.1.17: Copy, Cut, Rename, Delete and Props had never worked: a click always opened the entry, so nothing could be
+  selected. Now one click selects and a second opens. Paste and Rename never overwrite (pasting a file onto itself
+  would have emptied it), Delete asks first, and failures show in the panel.
+- Verified on the v1.1.17 ISO in QEMU, contents checked from a shell: `/` listed at startup; paste onto itself refused with
+  the file intact; copy, cut/paste, rename, new folder, delete (cancelled and confirmed), Props, viewer, search and
+  closing it; new folder on a read-only volume shows "Read-only file system".
+- v1.1.18: DETECT INSTALLED OS and LIST WINDOWS ACCOUNTS show an error instead of "0 found" when they fail; UNMOUNT reports
+  its result and the browser leaves the unmounted folder.
+
 ## v1.1.14 to v1.1.16 (2026-12-28, Grace): every disk and recovery button clicked
 
 Earlier rounds only checked that the tools were installed. Clicking every button in QEMU found these, all fixed:
@@ -117,7 +128,7 @@ Verified in QEMU, results compared from the host:
 
 ## USB stick and watcher
 
-- **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.16** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
+- **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.18** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
   GUI from the real stick in QEMU). Its `p515-watch.timer` auto-stages and verifies each new IronKey
   release on the laptop.
 - **Real-hardware test** is the only open item, and only Ari can do it: tracked in GitHub issue #11 (checklist).
