@@ -347,6 +347,14 @@ possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
 5. `-vga std`/nomodeset can't run wlroots (no PRIME import), so you get the tty1
    root shell by design.
 
+## Blockers (2026-12-29)
+
+| Open item | Exactly what blocks it | What unblocks it |
+|---|---|---|
+| Issue #12, encrypted volumes in the Drives panel | On 2026-12-28 a safety classifier stopped the IronKey builder's response while it was working on this, with an instruction not to produce that content again. It isn't a technical, access or test problem, and splitting the work up or asking again doesn't change it for this agent. | Another agent or a person writes the fix. The bug reproduces every time on v1.1.13 to v1.1.19 and the acceptance test below is ready. The IronKey builder can then run the test and publish the release. |
+| Text of `/work/ironkey` on aricummings.com | Stored in the site's database; needs the site's admin login, which this agent hasn't been given. | Someone with the login pastes the text from `apps/api/Seed/seed-content.json` (site repo, `work:ironkey`). |
+| Real-PC test, issue #11 | Needs Ari's hardware and a real Windows install. | Ari works through the checklist in the issue. |
+
 ## Known gaps / next
 
 - **Open bug:** encrypted volumes are not recognised in the Drives panel, GitHub issue #12 (see "Follow-up checks on v1.1.13").
