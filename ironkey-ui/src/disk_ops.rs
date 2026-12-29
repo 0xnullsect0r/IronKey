@@ -175,27 +175,9 @@ pub fn ddrescue_mapfile(source_dev: &str, target: &CloneTarget) -> PathBuf {
 // Workers (run on the background thread)
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Refuse to continue if `dev` (full path) appears in /proc/mounts.
-fn refuse_if_mounted(dev: &Path) -> anyhow::Result<()> {
-    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
-        let dev_s = dev.to_string_lossy();
-        for line in mounts.lines() {
-            let mut it = line.split_whitespace();
-            if it.next() == Some(dev_s.as_ref()) {
-                anyhow::bail!(
-                    "{} is mounted at {}; unmount it first",
-                    dev.display(),
-                    it.next().unwrap_or("?")
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Single-pass zero-fill wipe of `device` (after clearing signatures).
 pub fn run_wipe(device: &Path, sink: &ProgressSink) -> anyhow::Result<String> {
-    refuse_if_mounted(device)?;
+    ironkey_drives::ops::ensure_not_in_use(device)?;
     // Clear filesystem / RAID / partition-table signatures first (best effort;
     // the zero pass below overwrites them anyway).
     match Command::new("wipefs").arg("-a").arg(device).status() {
@@ -220,7 +202,7 @@ pub fn run_clone(
     let source = PathBuf::from(format!("/dev/{}", source_dev));
     let dest = target.path();
     if let CloneTarget::Device(d) = target {
-        refuse_if_mounted(d)?;
+        ironkey_drives::ops::ensure_not_in_use(d)?;
     } else if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -328,6 +310,7 @@ fn clone_fallback(
 /// Create a fresh GPT label on `/dev/<drive>` with parted.
 pub fn run_new_table(drive: &str) -> anyhow::Result<String> {
     let dev = format!("/dev/{}", drive);
+    ironkey_drives::ops::ensure_not_in_use(Path::new(&dev))?;
     let out = Command::new("parted")
         .args(["--script", &dev, "mklabel", "gpt"])
         .output()

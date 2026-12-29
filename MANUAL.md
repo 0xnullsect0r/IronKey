@@ -742,6 +742,10 @@ copy. APFS is always read-only.
 The volume (for CLONE, the destination) is mounted, or another disk operation is still
 running. Press **UNMOUNT** first. The status bar gives the reason.
 
+A disk that belongs to an active LVM or RAID volume is refused too. If you really want to
+erase it, deactivate the volume in the Terminal first: `vgchange -an <vg>` for LVM, or
+`mdadm --stop /dev/md<N>` for RAID.
+
 ---
 
 ## 13. Appendix: Pre-installed Tools

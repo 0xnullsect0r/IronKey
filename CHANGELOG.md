@@ -5,12 +5,16 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.19] - 2026-12-28
 
 ### Fixed
 
 - Drives show their real type. Every drive was labelled HDD: SSDs and NVMe drives are now
   SSD, and removable drives USB.
+- FORMAT, WIPE, CLONE and NEW TABLE refuse a disk that is part of an active LVM or RAID
+  volume. Only mounted disks were protected.
+- UNMOUNT clears the Recovery panel's source folder, so EXTRACT ALL can't "succeed" on
+  the empty mount point.
 
 ## [1.1.18] - 2026-12-28
 
@@ -392,6 +396,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.19]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.19
 [1.1.18]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.18
 [1.1.17]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.17
 [1.1.16]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.16

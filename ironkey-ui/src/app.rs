@@ -485,6 +485,11 @@ impl IronKeyApp {
                     return Task::none();
                 }
                 self.disk_status = format!("Unmounted /dev/{dev}");
+                // The mount folder is empty now: extracting it would "succeed"
+                // with 0 files.
+                if std::path::Path::new(self.recovery_mount.trim()) == mp {
+                    self.recovery_mount.clear();
+                }
                 // Don't leave the browser inside a folder that is gone.
                 if self.current_path.starts_with(&mp) {
                     return self.update(Message::NavigateTo("/".into()));

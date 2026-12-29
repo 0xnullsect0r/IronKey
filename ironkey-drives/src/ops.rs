@@ -154,20 +154,36 @@ fn validate_block_device(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Refuse a destructive operation if `path` is currently mounted. This is a
-/// guard against silently clobbering a live filesystem. Parsing failures or a
-/// missing `/proc/mounts` are treated as "not mounted" (best effort).
-fn ensure_not_mounted(path: &Path) -> Result<()> {
+/// Refuse if `path` is in use: mounted, holding a mounted partition, or part of
+/// an active LVM or RAID volume. Every destructive operation goes through this.
+pub fn ensure_not_in_use(path: &Path) -> Result<()> {
     let dev = path.to_string_lossy();
     if let Ok(content) = std::fs::read_to_string("/proc/mounts") {
         for line in content.lines() {
             let mut parts = line.split_whitespace();
             if parts.next() == Some(dev.as_ref()) {
                 let mp = parts.next().unwrap_or("<unknown>");
+                anyhow::bail!("{} is mounted at {}; unmount it first", path.display(), mp);
+            }
+        }
+    }
+    // An exclusive open of a block device fails with EBUSY while the kernel
+    // uses it or, for a whole disk, any of its partitions.
+    #[cfg(target_os = "linux")]
+    {
+        use nix::errno::Errno;
+        use nix::fcntl::OFlag;
+        use std::os::unix::fs::OpenOptionsExt;
+        let opened = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(OFlag::O_EXCL.bits())
+            .open(path);
+        if let Err(e) = opened {
+            if e.raw_os_error() == Some(Errno::EBUSY as i32) {
                 anyhow::bail!(
-                    "Refusing destructive operation: {} is mounted at {}",
-                    path.display(),
-                    mp
+                    "{} is in use: a partition on it is mounted, or it belongs to an active \
+                     LVM or RAID volume",
+                    path.display()
                 );
             }
         }
@@ -222,7 +238,7 @@ fn build_format_argv(fs_type: &FormatFsType, label: Option<&str>, device: &Path)
 /// device before anything destructive happens.
 pub fn format_partition(device_path: &Path, opts: &FormatOpts) -> Result<()> {
     validate_block_device(device_path)?;
-    ensure_not_mounted(device_path)?;
+    ensure_not_in_use(device_path)?;
 
     let binary = opts.fs_type.mkfs_binary();
     let mut cmd = Command::new(binary);
@@ -264,7 +280,7 @@ where
 
     validate_block_device(source)?;
     validate_block_device(dest)?;
-    ensure_not_mounted(dest)?;
+    ensure_not_in_use(dest)?;
 
     // Never allow a clone to target its own source — that would silently
     // destroy the data being copied.
@@ -348,7 +364,7 @@ where
     F: FnMut(CloneProgress),
 {
     validate_block_device(device_path)?;
-    ensure_not_mounted(device_path)?;
+    ensure_not_in_use(device_path)?;
     match mode {
         WipeMode::Zeros => wipe_with_fill(device_path, 0x00, &mut on_progress),
         WipeMode::Random => wipe_with_random(device_path, &mut on_progress),
