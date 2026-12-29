@@ -283,36 +283,27 @@ Unmounts the selected partition (uses a lazy detach, `MNT_DETACH`). Also bound t
 `Ctrl+D`. Only enabled when the partition is mounted.
 
 #### FORMAT  ⚠ destructive
-Opens a format modal. You must type **`CONFIRM`** to enable the action. Supported
-filesystems: **ext4, FAT32, exFAT, NTFS, btrfs, XFS** (via the matching `mkfs.*`
+Opens a format modal. Pick the filesystem (ext4 is preselected), then type
+**`CONFIRM`** to enable the action. Supported filesystems: **ext4, FAT32, exFAT, NTFS, btrfs, XFS** (via the matching `mkfs.*`
 tool). The partition must be unmounted.
 
 > **Warning:** Formatting erases all data on the partition and cannot be undone.
 
-#### CLONE  — informational **(planned / use the terminal)**
-The CLONE button currently opens an **informational** dialog telling you to clone from
-the terminal, e.g.:
+#### CLONE  ⚠ overwrites the destination
+Copies the selected partition to a **block device** (e.g. `/dev/sdc1`) or an **image
+file** (e.g. `/mnt/evidence/image.img`). Enter the destination and type **`CONFIRM`**.
+It uses `ddrescue`, which copes with failing media, and falls back to a plain block copy
+if `ddrescue` is missing. The mapfile is saved next to an image, or under `/tmp` for a
+device. A mounted destination is refused.
 
-```bash
-dd if=/dev/SOURCE of=/dev/DEST bs=4M status=progress
-```
+> **Warning:** A destination device is completely overwritten. Check its name first.
 
-A block-level clone function with live progress exists in the backend
-(`ironkey-drives::ops::clone_partition`) but is **not yet wired to this button**. In
-practice, clone from the Terminal — use `ddrescue` for failing media (see the `rescue`
-and `ik-clone` helpers) or `dd`/`pv` for healthy media. For file carving/imaging with a
-GUI, the **Recovery** panel's `DDRESCUE IMAGE` button does drive `ddrescue` (see
-[§10](#10-recovery-panel)).
+#### WIPE  ⚠ destructive
+**Erases the selected partition for real.** After you type **`CONFIRM`**, IronKey clears
+the filesystem signatures (`wipefs -a`) and overwrites every byte with zeros. A mounted
+partition is refused. For random-data or multi-pass wipes, use `shred` in the Terminal.
 
-#### WIPE  ⚠ destructive — **(planned / use the terminal)**
-The WIPE button shows a strong "this is IRREVERSIBLE" confirmation dialog, but
-confirming it currently performs **no destructive action** — the secure-wipe backend
-(`wipe_partition`, with zero-fill / random / DoD 3-pass modes) exists but is **not yet
-connected** to this button. To actually wipe a device today, use the Terminal
-(`ik-wipe <dev>`, `wipefs -a`, `dd if=/dev/zero …`, or `shred`).
-
-> **Warning:** When wiping is used (from the terminal), all data on the device is
-> permanently destroyed.
+> **Warning:** Wiped data cannot be recovered.
 
 #### NEW TABLE  ⚠ destructive
 Creates a **new GPT partition table** on the parent drive of the selected partition.
@@ -561,8 +552,8 @@ Limitations (honest):
   (use the GRUB "Boot an installed operating system" submenu at startup — see
   [§3](#3-booting-ironkey)).
 - A separate `/boot` partition is found via the installed system's `/etc/fstab` and
-  mounted read-only. Encrypted or LVM roots must be unlocked/activated first (use
-  the Terminal). Microcode isn't loaded separately; most distros include it in
+  mounted read-only. LVM volumes are activated automatically at boot; an
+  encrypted root must be unlocked first (use the Terminal). Microcode isn't loaded separately; most distros include it in
   the initramfs. kexec is still best-effort; if it fails,
   chainload via GRUB instead.
 
@@ -726,23 +717,19 @@ with the needed package if you need it regularly.
 
 IronKey tries the in-kernel `ntfs3` driver first, then falls back to `ntfs-3g`. A
 Windows volume left in a "fast startup"/hibernated or unclean state will refuse a
-read-write mount — mount it read-only, or from the terminal clear the hibernation flag
-(`ntfsfix` / mounting with `-o ro`).
+read-write mount. The GUI mounts read-only, which still works for browsing and recovery.
 
 ### I need a write-blocked (forensic) mount
 
-The GUI **MOUNT** button mounts read-write. For evidence integrity, mount from the
-terminal with `mount -o ro /dev/sdX1 /mnt/point`, use a hardware write blocker, or image
+The GUI **MOUNT** button mounts read-only. That is a software safeguard, so for strict
+evidence integrity also use a hardware write blocker, or image
 the device first with `ddrescue` (Recovery panel → **DDRESCUE IMAGE**) and work on the
 copy. APFS is always read-only.
 
-### The CLONE / WIPE buttons don't seem to do anything
+### CLONE, WIPE or FORMAT refuses to run
 
-Correct — in the current build **CLONE is informational** (shows a `dd` command) and
-**WIPE shows a warning but does not execute**. The underlying functions exist but are not
-yet wired to those buttons. Perform clones and wipes from the Terminal (`ik-clone`,
-`rescue`, `dd`; `ik-wipe`, `wipefs -a`, `shred`). This is expected to be connected in a
-future release.
+The volume (for CLONE, the destination) is mounted, or another disk operation is still
+running. Press **UNMOUNT** first. The status bar gives the reason.
 
 ---
 

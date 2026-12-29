@@ -1646,8 +1646,8 @@ impl IronKeyApp {
             Modal::Format {
                 device,
                 confirm_text,
-                fs_type: _,
-            } => crate::modals::format::view(device, confirm_text),
+                fs_type,
+            } => crate::modals::format::view(device, confirm_text, fs_type),
             Modal::Passphrase { device, passphrase } => {
                 crate::modals::passphrase::view(device, passphrase)
             }

@@ -5,6 +5,25 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.14] - 2026-12-28
+
+### Added
+
+- The FORMAT dialog lets you choose the filesystem (ext4, FAT32, exFAT, NTFS, btrfs,
+  XFS). Before, it always formatted as ext4.
+
+### Fixed
+
+- FORMAT as FAT32 now really makes FAT32 (`mkfs.fat` picks FAT16 on small volumes),
+  and FAT32 and NTFS can be written to a whole disk without a partition table.
+- MANUAL: it said the WIPE button does nothing and CLONE is informational. **Both are
+  real**: WIPE erases the volume and CLONE overwrites its destination. It also still said
+  in one place that MOUNT is read-write; it is read-only.
+
+### Known issue
+
+- Encrypted volumes aren't recognised in the Drives panel (issue #12).
+
 ## [1.1.13] - 2026-12-28
 
 ### Fixed
@@ -319,6 +338,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.14]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.14
 [1.1.13]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.13
 [1.1.12]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.12
 [1.1.11]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.11

@@ -197,9 +197,14 @@ fn build_format_argv(fs_type: &FormatFsType, label: Option<&str>, device: &Path)
     // Force / suppress interactive prompts.
     match fs_type {
         FormatFsType::Ext4 => args.push("-F".into()),
-        FormatFsType::Ntfs => args.push("-Q".into()), // quick format
+        // -Q: quick format. -F: mkntfs refuses a whole disk (no partition
+        // table) without it.
+        FormatFsType::Ntfs => args.extend(["-Q".into(), "-F".into()]),
         FormatFsType::Btrfs | FormatFsType::Xfs => args.push("-f".into()),
-        FormatFsType::Fat32 | FormatFsType::ExFat => {}
+        // -F 32: mkfs.fat otherwise picks FAT12/16 on small volumes.
+        // -I: allow a whole disk.
+        FormatFsType::Fat32 => args.extend(["-F".into(), "32".into(), "-I".into()]),
+        FormatFsType::ExFat => {}
     }
 
     args.push(device.as_os_str().to_os_string());
@@ -599,7 +604,7 @@ mod tests {
     #[test]
     fn format_argv_fat32_uses_n_flag() {
         let argv = build_format_argv(&FormatFsType::Fat32, Some("BOOT"), Path::new("/dev/sdc1"));
-        let expect: Vec<OsString> = ["-n", "BOOT", "/dev/sdc1"]
+        let expect: Vec<OsString> = ["-n", "BOOT", "-F", "32", "-I", "/dev/sdc1"]
             .iter()
             .map(OsString::from)
             .collect();
@@ -616,7 +621,10 @@ mod tests {
     #[test]
     fn format_argv_ntfs_quick() {
         let argv = build_format_argv(&FormatFsType::Ntfs, None, Path::new("/dev/sde1"));
-        let expect: Vec<OsString> = ["-Q", "/dev/sde1"].iter().map(OsString::from).collect();
+        let expect: Vec<OsString> = ["-Q", "-F", "/dev/sde1"]
+            .iter()
+            .map(OsString::from)
+            .collect();
         assert_eq!(argv, expect);
     }
 
