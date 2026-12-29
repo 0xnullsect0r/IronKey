@@ -143,6 +143,14 @@ Verified in QEMU, results compared from the host:
   encrypted, so MOUNT reports "LUKS passphrase required" and never opens the passphrase prompt. Not fixed yet.
   BitLocker depends on the same status check and hasn't been tested.
 
+## Website page (live 2026-12-29)
+
+https://www.aricummings.com/ironkey was corrected in aricummings.com PR #2 (`37c59f0`, site release v0.2.37) and read back
+live: Secure Boot can stay on, encrypted volumes are a known issue, APFS, volatility3 and delta are gone, Download opens
+the latest release. Still wrong: the text of `/work/ironkey`, which lives in the site's database (admin login needed);
+the corrected wording is in that repo's `apps/api/Seed/seed-content.json`. When releasing the site, don't tag while
+`main` is still building: the two builds share test ports on one machine and fail.
+
 ## Issue #12: acceptance test for whoever takes it
 
 Open and unassigned on 2026-12-29. The IronKey builder can't write this fix (a safety classifier stopped that work),
