@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-28 (afternoon). Current release: **v1.1.13**.
+Last updated 2026-12-28 (afternoon). Current release: **v1.1.16**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.13** is Latest (adds LVM/RAID; v1.1.12 adds Secure Boot; see below). The older release details that
+- **Release v1.1.16** is Latest (see "v1.1.14 to v1.1.16"). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -77,6 +77,34 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 - To repeat it on a Debian host: `apt install qemu-system-x86 ovmf socat imagemagick lvm2 mdadm`; `scripts/qemu-gui/vm.sh`
   now finds Debian's OVMF (`/usr/share/OVMF/*_4M.fd`). Build the LVM/RAID images with `sudo losetup`.
 
+## v1.1.14 to v1.1.16 (2026-12-28, Grace): every disk and recovery button clicked
+
+Earlier rounds only checked that the tools were installed. Clicking every button in QEMU found these, all fixed:
+
+| Version | Problem | Fix |
+|---|---|---|
+| 1.1.14 | MANUAL said WIPE does nothing and CLONE is informational. Both are real. | MANUAL corrected |
+| 1.1.14 | FORMAT always made ext4; FAT32 became FAT16 on small disks | Filesystem chooser; `mkfs.fat -F 32 -I`, `mkntfs -F` |
+| 1.1.15 | A damaged or blank disk had nothing to select | The disk itself is listed when it has no partitions |
+| 1.1.15 | TESTDISK SCAN never ended and disabled every recovery button | `testdisk /log /cmd <disk> analyze,list`, no stdin |
+| 1.1.15 | PhotoRec/Foremost results landed beside the destination | `photorec.N/` and `foremost_<time>/` inside it |
+| 1.1.15 | After a whole-disk clone the original's volume vanished (one by-uuid link) | UUID and label from udev's per-device record |
+| 1.1.16 | Disk buttons slid with the status text; WIPE could replace FORMAT under the pointer | Fixed positions |
+| 1.1.16 | INFO called unmounted volumes "Unformatted" | Only without a UUID |
+| 1.1.16 | FORMAT/WIPE/CLONE/NEW TABLE missing from the audit log | Logged in `start_disk_op` |
+
+Verified in QEMU, results compared from the host:
+- FORMAT (v1.1.14): ext4, FAT32, exFAT, NTFS, btrfs, XFS; the XFS volume mounts.
+- CLONE byte-identical, WIPE all zeros with the other disk untouched, NEW TABLE a valid GPT (v1.1.13/14).
+- Disk with a destroyed partition table (v1.1.15): TestDisk finds the lost partition and lists its files, DDRescue's
+  image is identical, Foremost and PhotoRec recover a JPEG and a PNG with matching SHA-256; TestDisk and DDRescue left the source unchanged.
+
+- v1.1.16 ISO (`sha256sum -c` OK, BIOS smoke test PASS): a blank disk can be selected and formatted; btrfs on 96 MB is
+  refused with "too small to make a usable filesystem"; the buttons kept the same position through three status
+  messages; INFO says "Unmounted" for an ext4 volume; after a clone both disks still list their volume; each
+  operation has start and complete/failed lines in the audit log.
+- GRUB, Secure Boot, LVM and the password resets weren't re-run on v1.1.16; that code hasn't changed since they passed.
+
 ## Follow-up checks on v1.1.13 (2026-12-28, Grace)
 
 - **LVM root boot: PASS.** Debian 12 with its root on LVM and a separate `/boot`: DETECT INSTALLED OS listed
@@ -87,7 +115,7 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 
 ## USB stick and watcher
 
-- **P515 stick carries v1.1.13** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
+- **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.16** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
   GUI from the real stick in QEMU). Its `p515-watch.timer` auto-stages and verifies each new IronKey
   release on the laptop.
 - **Real-hardware test** is the only open item, and only Ari can do it: tracked in GitHub issue #11 (checklist).
@@ -253,7 +281,7 @@ possible with hardware: a real-PC test, and copying v1.1.12 onto the USB stick
 
 ## Known gaps / next
 
-- **Open bug:** encrypted volumes are not recognised in the Drives panel (see "Follow-up checks on v1.1.13").
+- **Open bug:** encrypted volumes are not recognised in the Drives panel, GitHub issue #12 (see "Follow-up checks on v1.1.13").
 - Windows reset is verified on real hives on NTFS, but not on a disk from an
   actual Windows install (hibernation/Fast Startup makes ntfs-3g refuse to write;
   the error message says so).

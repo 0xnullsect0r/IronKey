@@ -346,6 +346,9 @@ Mount points default to `/mnt/ironkey/<device-name>`.
 
 ### LUKS (LUKS1 / LUKS2)
 
+> **Known issue ([#12](https://github.com/0xnullsect0r/IronKey/issues/12)):** the Drives panel
+> doesn't recognise encrypted volumes yet, so **MOUNT** doesn't ask for a passphrase.
+
 When you press **MOUNT** on a partition detected as `crypto_LUKS` (shown with the 🔵
 Encrypted icon), a **passphrase modal** opens. Enter the passphrase and confirm:
 
