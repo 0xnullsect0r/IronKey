@@ -5,6 +5,13 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Drives show their real type. Every drive was labelled HDD: SSDs and NVMe drives are now
+  SSD, and removable drives USB.
+
 ## [1.1.18] - 2026-12-28
 
 ### Fixed

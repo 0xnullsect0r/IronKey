@@ -157,6 +157,15 @@ fn should_skip_device(name: &str) -> bool {
         || name.starts_with("fd")
 }
 
+/// Parse a sysfs flag. They read `0` or `1`, which `str::parse::<bool>` rejects.
+fn parse_sys_flag(s: &str) -> Option<bool> {
+    match s {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
+}
+
 fn read_sys_str(path: &Path) -> Option<String> {
     fs::read_to_string(path)
         .ok()
@@ -172,11 +181,11 @@ fn read_drive_info(name: &str, sys_path: &Path, device_path: &Path) -> Result<Dr
     let size_bytes = size_sectors.saturating_mul(512);
 
     let removable: bool = read_sys_str(&sys_path.join("removable"))
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| parse_sys_flag(&s))
         .unwrap_or(false);
 
     let rotational: bool = read_sys_str(&sys_path.join("queue/rotational"))
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| parse_sys_flag(&s))
         .unwrap_or(true);
 
     let model = read_sys_str(&sys_path.join("device/model"));
@@ -427,6 +436,13 @@ mod tests {
         ));
         assert!(!is_lvm_dm_uuid("CRYPT-LUKS2-0123-luks-sda2"));
         assert!(!is_lvm_dm_uuid(""));
+    }
+
+    #[test]
+    fn sysfs_flags_are_zero_or_one() {
+        assert_eq!(parse_sys_flag("0"), Some(false));
+        assert_eq!(parse_sys_flag("1"), Some(true));
+        assert_eq!(parse_sys_flag(""), None);
     }
 
     #[test]
