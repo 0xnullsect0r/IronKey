@@ -85,7 +85,8 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 - UNMOUNT clears the Recovery source.
 - Verified on the v1.1.19 ISO in QEMU: on an active LVM disk all four operations are refused (each logged as
   `disk_op_failed`), the image hash is unchanged and its volume still mounts; a free USB disk wipes; SSD, NVMe and USB
-  labels are right. BIOS smoke test PASS, `sha256sum -c` OK. A RAID member wasn't tried.
+  labels are right. BIOS smoke test PASS, `sha256sum -c` OK. WIPE on a RAID1 member is
+  refused too: both member images keep their hash and the array still mounts.
 - SMART in INFO works for SATA (v1.1.17); NVMe shows "not available", use `smartctl` in the terminal.
 - v1.1.18 checked too: LIST WINDOWS ACCOUNTS on a non-Windows disk gives "Could not find a SAM hive"; UNMOUNT reports
   success and the browser returns to `/`.
