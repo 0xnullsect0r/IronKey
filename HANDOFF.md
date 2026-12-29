@@ -87,6 +87,9 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
   `disk_op_failed`), the image hash is unchanged and its volume still mounts; a free USB disk wipes; SSD, NVMe and USB
   labels are right. BIOS smoke test PASS, `sha256sum -c` OK. WIPE on a RAID1 member is
   refused too: both member images keep their hash and the array still mounts.
+- Boot paths re-run on v1.1.19 with a Debian 12 disk: Secure Boot on (`OVMF_CODE_4M.secboot.fd` + `OVMF_VARS_4M.ms.fd`,
+  both in Debian's `ovmf` package) reaches the GUI with kernel lockdown active, and the startup menu's
+  `debian (shimx64.efi)` reaches Debian's login; Secure Boot off, DETECT INSTALLED OS then BOOT does too.
 - SMART in INFO works for SATA (v1.1.17); NVMe shows "not available", use `smartctl` in the terminal.
 - v1.1.18 checked too: LIST WINDOWS ACCOUNTS on a non-Windows disk gives "Could not find a SAM hive"; UNMOUNT reports
   success and the browser returns to `/`.
