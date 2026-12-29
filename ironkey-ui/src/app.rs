@@ -1754,6 +1754,7 @@ impl IronKeyApp {
         self.disk_busy = true;
         self.disk_status = format!("{}…", label);
         log::info!("{}", label);
+        let operation = label.clone();
         if show_progress {
             self.modal = Some(Modal::Progress {
                 operation: label,
@@ -1762,7 +1763,22 @@ impl IronKeyApp {
                 eta_secs: None,
             });
         }
-        disk_ops::spawn_disk_op(work)
+        disk_ops::spawn_disk_op(move |sink| {
+            ironkey_recovery::audit::record_default(
+                "disk_op_start",
+                serde_json::json!({ "operation": operation }),
+            );
+            let result = work(sink);
+            let (event, detail) = match &result {
+                Ok(message) => ("disk_op_complete", message.clone()),
+                Err(e) => ("disk_op_failed", format!("{e:#}")),
+            };
+            ironkey_recovery::audit::record_default(
+                event,
+                serde_json::json!({ "operation": operation, "result": detail }),
+            );
+            result
+        })
     }
 
     /// Execute a confirmed password-reset action in the background.

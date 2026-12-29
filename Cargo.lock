@@ -1952,6 +1952,7 @@ dependencies = [
  "ironkey-terminal",
  "log",
  "serde",
+ "serde_json",
  "sysinfo",
 ]
 

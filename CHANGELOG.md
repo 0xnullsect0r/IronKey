@@ -11,6 +11,8 @@ and this project aims to adhere to [Semantic Versioning](https://semver.org/spec
 
 - **The disk buttons no longer move.** MOUNT … INFO slid sideways whenever the status
   text changed, so WIPE could end up where FORMAT had just been. They now stay put.
+- INFO no longer calls an unmounted volume "Unformatted" when it has a filesystem.
+- FORMAT, WIPE, CLONE and NEW TABLE are recorded in the audit log. They were missing.
 - A failed FORMAT shows the reason given by the tool, such as a disk that is too small.
 
 ## [1.1.15] - 2026-12-28

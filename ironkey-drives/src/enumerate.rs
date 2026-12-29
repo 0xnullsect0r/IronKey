@@ -259,7 +259,9 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
         || filesystem.as_deref() == Some("BitLocker")
     {
         PartitionStatus::Encrypted
-    } else if filesystem.is_none() {
+    } else if filesystem.is_none() && uuid.is_none() {
+        // The type is only known once mounted, but a UUID means there is a
+        // filesystem. Never call such a volume unformatted.
         PartitionStatus::Unformatted
     } else {
         PartitionStatus::Unmounted
