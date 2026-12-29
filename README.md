@@ -17,9 +17,9 @@
 
 ---
 
-IronKey boots directly into a fullscreen, three-panel Rust application. No desktop environment. No login screen. Just a focused tool for working with drives, files, and terminals on bare metal.
+IronKey boots directly into a fullscreen, four-panel Rust application. No desktop environment. No login screen. Just a focused tool for working with drives, files, and terminals on bare metal.
 
-It mounts LUKS, NTFS, and BitLocker volumes (and APFS where `apfs-fuse` is available), reads SMART diagnostics, clones and wipes drives, browses and inspects filesystems, recovers and carves deleted files, resets Windows and Linux account passwords, boots operating systems installed on the host, and drops into a fully capable zsh terminal — all from a single USB stick you can build and flash yourself in one command.
+It mounts Windows and Linux volumes, including LVM and software RAID, reads SMART diagnostics, clones and wipes drives, browses and inspects filesystems, recovers and carves deleted files, resets Windows and Linux account passwords, boots operating systems installed on the host, and drops into a fully capable zsh terminal — all from a single USB stick you can build and flash yourself in one command.
 
 > **⚖ Responsible use.** IronKey's forensics, data-recovery, and password-reset tools are intended only for drives and machines you **own** or are **explicitly authorized to access**. Resetting account passwords, carving deleted files, and imaging disks you do not have permission to touch may be illegal. You are responsible for using these capabilities lawfully.
 
@@ -107,9 +107,9 @@ This compiles the Rust binary, builds the ISO inside a Docker container (handles
 | Requirement | Notes |
 |---|---|
 | x86-64 Linux host | Arch, Debian, Ubuntu, Fedora — all work |
-| Rust (stable) | Install via [rustup](https://rustup.rs) |
-| Docker | Required on non-Debian hosts (Arch, CachyOS, etc.) |
-| `debootstrap`, `squashfs-tools`, `grub-pc-bin`, `grub-efi-amd64-bin`, `xorriso`, `mtools` | Required on Debian/Ubuntu hosts only (auto-used inside Docker otherwise) |
+| Docker | Compiles the app for the image. Required except on Debian 12 |
+| Rust (stable) | Only without Docker, on Debian 12. Install via [rustup](https://rustup.rs) |
+| `debootstrap`, `squashfs-tools`, `grub-pc-bin`, `grub-efi-amd64-bin`, `xorriso`, `mtools`, `dosfstools` | Required on Debian/Ubuntu hosts only (auto-used inside Docker otherwise) |
 | ~4 GB free disk in `/tmp` | For the build workspace |
 | 8 GB+ USB drive | Target for flashing |
 
@@ -130,7 +130,7 @@ Usage: sudo ./write-usb.sh --drive <device> [options]
 Options:
   --drive  <dev>    Target block device, e.g. /dev/sdb  (required)
   --skip-build      Skip the build step and flash an existing ISO
-  --iso    <file>   ISO to flash when --skip-build is used
+  --iso    <file>   ISO to flash (implies --skip-build)
   --qemu            Boot the built ISO in QEMU instead of flashing (for testing)
   --yes             Skip the confirmation prompt
   --help            Show help
@@ -146,7 +146,7 @@ sudo ./write-usb.sh --drive /dev/sdb
 sudo ./write-usb.sh --qemu
 
 # Flash an existing ISO without rebuilding
-sudo ./write-usb.sh --drive /dev/sdb --skip-build --iso ironkey-v1.0.2.iso
+sudo ./write-usb.sh --drive /dev/sdb --skip-build --iso ironkey-vX.Y.Z.iso
 
 # Non-interactive
 sudo ./write-usb.sh --drive /dev/sdb --yes
@@ -167,7 +167,7 @@ cargo build -p ironkey-app --release
 
 **Debian/Ubuntu host:**
 ```bash
-sudo apt-get install -y debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools
+sudo apt-get install -y debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools
 sudo bash os/build.sh ironkey.iso
 ```
 
@@ -180,7 +180,7 @@ sudo bash os/build.sh ironkey.iso
 The build script accepts an optional `IRONKEY_PREBUILT` environment variable pointing to a pre-compiled binary, skipping the cargo step:
 
 ```bash
-IRONKEY_PREBUILT=target/release/ironkey sudo bash os/build.sh ironkey.iso
+sudo IRONKEY_PREBUILT=target-bookworm/release/ironkey bash os/build.sh ironkey.iso
 ```
 
 ### Test in QEMU
@@ -223,7 +223,7 @@ The application can be run directly on a Linux desktop during development — `i
 
 ## Pre-installed Tools
 
-The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml) and browsable on the [project site](https://www.aricummings.com/ironkey). Highlights:
+The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml). Highlights:
 
 | Category | Tools |
 |---|---|

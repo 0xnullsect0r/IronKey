@@ -3,7 +3,7 @@
 # Builds a minimal bootable USB image containing the IronKey application.
 #
 # Requirements (Debian/Ubuntu host):
-#   debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools
+#   debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools dosfstools
 #   Root privileges · Rust toolchain · 4 GB free in /tmp
 #
 # On non-Debian hosts (Arch, CachyOS, Fedora, etc.) the script automatically
@@ -36,6 +36,23 @@ err()   { echo -e "${RED}✗ $*${RESET}" >&2; exit 1; }
 _is_debian_based() {
     grep -qiE 'debian|ubuntu' /etc/os-release 2>/dev/null
 }
+
+# The app must link against the live image's glibc (Debian bookworm). Built on a
+# newer host it would not start on the ISO, so compile it in a bookworm
+# container whenever Docker is there, as release.yml does.
+if [[ -z "${IRONKEY_PREBUILT:-}" && -z "${IRONKEY_DOCKER_INNER:-}" ]] && command -v docker >/dev/null; then
+    info "Compiling the app inside rust:1-bookworm…"
+    mkdir -p "$REPO_ROOT/.cargo-bookworm" "$REPO_ROOT/target-bookworm"
+    docker run --rm \
+        -e CARGO_HOME=/src/.cargo-bookworm -e CARGO_TARGET_DIR=/src/target-bookworm \
+        -e RUSTUP_TOOLCHAIN=stable \
+        -v "${REPO_ROOT}:/src" -w /src rust:1-bookworm \
+        /usr/local/cargo/bin/cargo build -p ironkey-app --release --locked
+    if [[ -n "${SUDO_UID:-}" ]]; then
+        chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$REPO_ROOT/.cargo-bookworm" "$REPO_ROOT/target-bookworm"
+    fi
+    IRONKEY_PREBUILT="$REPO_ROOT/target-bookworm/release/ironkey"
+fi
 
 if ! _is_debian_based && [[ -z "${IRONKEY_DOCKER_INNER:-}" ]]; then
     command -v docker >/dev/null || err \
@@ -83,7 +100,14 @@ else
     IRONKEY_BIN="$REPO_ROOT/target/release/ironkey"
 fi
 [[ -f "$IRONKEY_BIN" ]] || err "Build failed: binary not found at $IRONKEY_BIN"
-ok "Binary: $IRONKEY_BIN ($(du -sh "$IRONKEY_BIN" | cut -f1))"
+# Refuse a binary the image cannot run, instead of shipping a dead GUI.
+IMAGE_GLIBC=2.36
+NEEDS_GLIBC="$(grep -aoE 'GLIBC_2\.[0-9]+' "$IRONKEY_BIN" | sed 's/GLIBC_//' | sort -uV | tail -1)"
+if [[ -n "$NEEDS_GLIBC" && "$(printf '%s\n' "$NEEDS_GLIBC" "$IMAGE_GLIBC" | sort -V | tail -1)" != "$IMAGE_GLIBC" ]]; then
+    err "$IRONKEY_BIN needs glibc $NEEDS_GLIBC, but the image (Debian bookworm) has $IMAGE_GLIBC.
+  Install Docker so the app is compiled in a bookworm container, or build it on Debian 12."
+fi
+ok "Binary: $IRONKEY_BIN ($(du -sh "$IRONKEY_BIN" | cut -f1), glibc ${NEEDS_GLIBC:-?})"
 
 # ── Step 2: Bootstrap minimal Debian rootfs ──────────────────────────────────
 # Keep --include to the absolute minimum needed for debootstrap's second stage

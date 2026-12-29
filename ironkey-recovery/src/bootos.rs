@@ -8,7 +8,7 @@
 //!
 //! Full automatic kexec of *arbitrary* installs is inherently best-effort (the
 //! correct kernel command line and microcode vary per distro); Windows / macOS
-//! cannot be kexec'd and must be chainloaded by firmware. See the TODOs on
+//! cannot be kexec'd and must be chainloaded by firmware. See
 //! [`kexec_boot`].
 
 use anyhow::{bail, Context, Result};

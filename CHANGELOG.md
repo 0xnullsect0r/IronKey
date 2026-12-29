@@ -5,6 +5,22 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.20] - 2026-12-29
+
+### Fixed
+
+- **EXTRACT ALL no longer stops at the first unreadable file.** One bad file ended the whole
+  extraction, and unreadable folders were skipped silently. Now everything readable is
+  copied, and `NOT-COPIED.txt` lists what isn't, including symbolic links.
+- A second extraction no longer overwrites the first: it goes into `extract-2`.
+- WIPE, FORMAT, CLONE and NEW TABLE refuse every partition of the stick IronKey is running
+  from. Only the mounted one was protected, so its boot partition could be erased.
+- Building from source: the app is compiled in a Debian 12 container. Built on a newer
+  system it couldn't start on the ISO; such a binary is now refused.
+- `write-usb.sh` accepts SD cards and NVMe disks, `--iso` no longer rebuilds over the given
+  file, and it no longer asks for Debian packages on other systems.
+- README and MANUAL: Secure Boot, build requirements and the feature list are up to date.
+
 ## [1.1.19] - 2026-12-28
 
 ### Fixed
@@ -396,6 +412,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.20]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.20
 [1.1.19]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.19
 [1.1.18]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.18
 [1.1.17]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.17

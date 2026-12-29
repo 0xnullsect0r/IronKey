@@ -154,10 +154,65 @@ fn validate_block_device(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Is `path` on the disk IronKey booted from? The other partitions of that disk
+/// aren't in use, but erasing one can leave the stick unbootable.
+fn is_own_stick(path: &Path) -> bool {
+    let class = Path::new("/sys/class/block");
+    let Some(medium) = std::fs::read_to_string("/proc/mounts").ok().and_then(|m| {
+        m.lines().find_map(|l| {
+            let mut it = l.split_whitespace();
+            let dev = it.next()?;
+            (it.next()? == "/run/live/medium").then(|| dev.to_string())
+        })
+    }) else {
+        return false;
+    };
+    let name = |p: &Path| {
+        let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        real.file_name().map(|n| n.to_string_lossy().into_owned())
+    };
+    let (Some(medium), Some(target)) = (name(Path::new(&medium)), name(path)) else {
+        return false;
+    };
+    let own = backing_disks(class, &medium);
+    backing_disks(class, &target)
+        .iter()
+        .any(|d| own.contains(d))
+}
+
+/// Whole disks behind block device `name`: a partition's disk, or, for a
+/// device-mapper node (LVM, or an ISO started by Ventoy), those of its slaves.
+fn backing_disks(class: &Path, name: &str) -> Vec<String> {
+    let Ok(sys) = std::fs::canonicalize(class.join(name)) else {
+        return vec![name.to_string()];
+    };
+    if sys.join("partition").exists() {
+        let disk = sys.parent().and_then(|p| p.file_name());
+        return disk
+            .map(|d| d.to_string_lossy().into_owned())
+            .into_iter()
+            .collect();
+    }
+    let slaves: Vec<String> = std::fs::read_dir(sys.join("slaves"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|e| backing_disks(class, &e.file_name().to_string_lossy()))
+        .collect();
+    if slaves.is_empty() {
+        vec![name.to_string()]
+    } else {
+        slaves
+    }
+}
+
 /// Refuse if `path` is in use: mounted, holding a mounted partition, or part of
 /// an active LVM or RAID volume. Every destructive operation goes through this.
 pub fn ensure_not_in_use(path: &Path) -> Result<()> {
     let dev = path.to_string_lossy();
+    if is_own_stick(path) {
+        anyhow::bail!("{} is the stick IronKey is running from", path.display());
+    }
     if let Ok(content) = std::fs::read_to_string("/proc/mounts") {
         for line in content.lines() {
             let mut parts = line.split_whitespace();
@@ -545,6 +600,36 @@ type LibcCVoid = std::ffi::c_void;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn backing_disk_of_partitions_and_mapped_devices() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("ik-sysfs-{}", std::process::id()));
+        let (dev, class) = (root.join("devices"), root.join("class"));
+        for d in ["sdb/sdb1", "sdb/sdb2", "dm-0/slaves", "sda"] {
+            std::fs::create_dir_all(dev.join(d)).unwrap();
+        }
+        std::fs::write(dev.join("sdb/sdb1/partition"), "1").unwrap();
+        std::fs::write(dev.join("sdb/sdb2/partition"), "2").unwrap();
+        std::fs::create_dir_all(&class).unwrap();
+        for (n, d) in [
+            ("sda", "sda"),
+            ("sdb", "sdb"),
+            ("sdb1", "sdb/sdb1"),
+            ("sdb2", "sdb/sdb2"),
+            ("dm-0", "dm-0"),
+        ] {
+            symlink(dev.join(d), class.join(n)).unwrap();
+        }
+        symlink(dev.join("sdb/sdb1"), dev.join("dm-0/slaves/sdb1")).unwrap();
+
+        assert_eq!(backing_disks(&class, "sdb2"), ["sdb"]);
+        assert_eq!(backing_disks(&class, "sda"), ["sda"]);
+        // Ventoy maps the ISO file on sdb1 to dm-0: the stick is still sdb.
+        assert_eq!(backing_disks(&class, "dm-0"), ["sdb"]);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn format_opts_display() {

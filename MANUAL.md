@@ -89,14 +89,11 @@ The current build exposes **four** panels, rendered side by side:
 3. **Terminal**
 4. **Recovery Tooling**
 
-> Note: the top-level `README.md` still describes "three panels". The **Recovery**
-> panel is newer; the running application has four.
-
 ---
 
 ## 2. Building and Flashing the USB
 
-The one-command path (from a Linux host with Rust and, on non-Debian hosts, Docker):
+The one-command path (from a Linux host with Docker):
 
 ```bash
 git clone https://github.com/0xnullsect0r/IronKey
@@ -110,15 +107,15 @@ sudo ./write-usb.sh --drive /dev/sdX      # ⚠ erases the target drive
 |---|---|
 | `--drive <dev>` | Target block device, e.g. `/dev/sdb` (required unless `--qemu`) |
 | `--skip-build` | Skip building; flash an existing ISO |
-| `--iso <file>` | ISO to flash with `--skip-build` |
+| `--iso <file>` | ISO to flash (implies `--skip-build`) |
 | `--qemu` | Boot the built ISO in QEMU instead of flashing (for testing) |
 | `--yes` | Skip the confirmation prompt |
 | `--help` | Show help |
 
 To build the ISO directly: `sudo bash os/build.sh ironkey.iso`. On non-Debian hosts
 (Arch, CachyOS, Fedora, …) the script re-executes itself inside a `debian:bookworm`
-Docker container automatically. You can point `IRONKEY_PREBUILT=target/release/ironkey`
-at a pre-compiled binary to skip the cargo step.
+Docker container automatically. The app is compiled in a Debian 12 container so that it matches the
+image; set `IRONKEY_PREBUILT` to a binary built on Debian 12 to skip that step.
 
 The result is a **hybrid ISO** that boots on both BIOS (El Torito) and UEFI, with the
 volume label `IRONKEY`.
@@ -634,8 +631,16 @@ Set **Mounted volume** to a mounted (ideally read-only) source and **Destination
 directory** to a writable target, then press **EXTRACT ALL**. IronKey walks the source
 with `walkdir` and copies **every regular file**, preserving the relative directory
 layout, and reports the file/byte totals when done. This is a pure filesystem copy (no
-external tools, symlinks not followed) — useful for pulling everything off a volume that
-still mounts but is flaky.
+external tools) — useful for pulling everything off a volume that still mounts but is flaky.
+
+- **A file or folder that can't be read doesn't stop it.** Everything else is still copied,
+  and `NOT-COPIED.txt` in the destination lists what is missing and why. What could be read
+  of a damaged file is kept as `<name>.partial`.
+- Symbolic links aren't recreated; they are listed in the same file.
+- If the destination already holds an earlier extraction, the new one goes into
+  `extract-2`, `extract-3` and so on, so two disks never get mixed.
+- For a drive that is failing, press **DDRESCUE IMAGE** first and extract from the image:
+  every extra read can make a dying drive worse.
 
 ---
 
@@ -746,7 +751,8 @@ copy. APFS is always read-only.
 The volume (for CLONE, the destination) is mounted, or another disk operation is still
 running. Press **UNMOUNT** first. The status bar gives the reason.
 
-A disk that belongs to an active LVM or RAID volume is refused too. If you really want to
+The stick IronKey is running from is always refused, and so is a disk that belongs to an
+active LVM or RAID volume. If you really want to
 erase it, deactivate the volume in the Terminal first: `vgchange -an <vg>` for LVM, or
 `mdadm --stop /dev/md<N>` for RAID.
 

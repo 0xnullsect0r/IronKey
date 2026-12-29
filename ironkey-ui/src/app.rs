@@ -1353,12 +1353,13 @@ impl IronKeyApp {
                 });
                 Task::perform(
                     async move {
-                        match ironkey_recovery::extract_all(&source, &dest, |_| {}) {
-                            Ok(s) => format!(
-                                "Extracted {} files ({} bytes)",
-                                s.total_files, s.total_bytes
-                            ),
-                            Err(e) => format!("Error: {}", e),
+                        match ironkey_recovery::extract::extract_all_verified(
+                            &source,
+                            &dest,
+                            |_| {},
+                        ) {
+                            Ok(r) => describe_extract(&r),
+                            Err(e) => format!("Error: {e:#}"),
                         }
                     },
                     Message::RecoveryOpFinished,
@@ -2104,6 +2105,22 @@ fn uuid_of(device: &str) -> Option<String> {
         .filter_map(|e| e.ok())
         .find(|e| std::fs::canonicalize(e.path()).ok().as_ref() == Some(&target))
         .map(|e| e.file_name().to_string_lossy().into_owned())
+}
+
+/// Status line for a finished extraction, leading with anything that is missing.
+fn describe_extract(r: &ironkey_recovery::extract::ExtractReport) -> String {
+    let done = format!(
+        "Extracted {} files ({} bytes) to {}",
+        r.summary.total_files,
+        r.summary.total_bytes,
+        r.dest.display()
+    );
+    let list = ironkey_recovery::extract::NOT_COPIED;
+    match (r.summary.failed, r.summary.links) {
+        (0, 0) => done,
+        (0, links) => format!("{done}. {links} symbolic links not copied, see {list}"),
+        (failed, _) => format!("Error: {failed} items could not be read, see {list}. {done}"),
+    }
 }
 
 /// Human-readable suffix listing backups made by a password reset.

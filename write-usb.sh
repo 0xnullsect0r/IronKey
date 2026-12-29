@@ -9,7 +9,7 @@
 # Options:
 #   --drive  <dev>    Target block device (required), e.g. /dev/sdb
 #   --skip-build      Skip the build step and use an existing ISO
-#   --iso    <file>   ISO to flash when --skip-build is used
+#   --iso    <file>   ISO to flash (implies --skip-build)
 #                     (default: latest ironkey-*.iso in CWD)
 #   --qemu            Boot the built ISO in QEMU instead of flashing to USB
 #                     (requires qemu-system-x86_64 and KVM)
@@ -169,7 +169,7 @@ ${BOLD}Usage:${RESET}
 ${BOLD}Options:${RESET}
   --drive  <dev>    Target block device (required), e.g. /dev/sdb
   --skip-build      Skip the build step and flash an existing ISO
-  --iso    <file>   ISO to flash when using --skip-build
+  --iso    <file>   ISO to flash (implies --skip-build)
                     (default: latest ironkey-*.iso in current directory)
   --qemu            Boot the built ISO in QEMU instead of flashing to USB
                     Requires: qemu-system-x86_64 and /dev/kvm access
@@ -189,7 +189,7 @@ ${BOLD}Examples:${RESET}
 
   # Skip build, flash an existing ISO
   sudo ./write-usb.sh --drive /dev/sdb --skip-build
-  sudo ./write-usb.sh --drive /dev/sdb --skip-build --iso ironkey-v1.0.0.iso
+  sudo ./write-usb.sh --drive /dev/sdb --skip-build --iso ironkey-vX.Y.Z.iso
 
   # Non-interactive (for scripting)
   sudo ./write-usb.sh --drive /dev/sdb --yes
@@ -211,6 +211,7 @@ while [[ $# -gt 0 ]]; do
       shift 2 ;;
     --iso)
       ISO="${2:-}"; [[ -z "$ISO" ]] && err "--iso requires a file path"
+      SKIP_BUILD=true   # flash the given file; never rebuild over it
       shift 2 ;;
     --skip-build)
       SKIP_BUILD=true; shift ;;
@@ -235,8 +236,9 @@ if [[ "$QEMU" == false ]]; then
   [[ -z "$DRIVE" ]] && err "--drive is required (or use --qemu to test in a VM). Use --help for usage."
   [[ -e "$DRIVE" ]] || err "Device not found: $DRIVE"
   [[ -b "$DRIVE" ]] || err "$DRIVE is not a block device."
-  if [[ "$DRIVE" =~ [0-9]$ ]]; then
-    err "$DRIVE looks like a partition. Supply the whole disk (e.g. ${DRIVE%%[0-9]*})."
+  # Ask the kernel rather than the name: SD cards and NVMe disks end in a digit.
+  if [[ "$(lsblk -dno TYPE "$DRIVE" 2>/dev/null)" == part ]]; then
+    err "$DRIVE is a partition. Supply the whole disk (/dev/$(lsblk -dno PKNAME "$DRIVE"))."
   fi
 fi
 
@@ -262,32 +264,24 @@ if [[ "$SKIP_BUILD" == false ]]; then
   info "Build script: os/build.sh"
   echo ""
 
-  # Check system build deps
-  for dep in debootstrap mksquashfs grub-mkrescue; do
-    command -v "$dep" >/dev/null || err \
-      "$dep not found. Install build deps first:
-  sudo apt-get install -y debootstrap squashfs-tools grub-pc-bin grub-efi-amd64-bin xorriso mtools"
-  done
-
-  # Check Rust / build the binary as the invoking user then hand it off
-  REAL_USER="${SUDO_USER:-$(whoami)}"
-  REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
-  CARGO_BIN="${REAL_HOME}/.cargo/bin/cargo"
-  [[ -x "$CARGO_BIN" ]] || command -v cargo &>/dev/null || \
-    err "Rust/cargo not found. Install via: curl https://sh.rustup.rs -sSf | sh"
-
-  CARGO="${CARGO_BIN}"
-  command -v cargo &>/dev/null && CARGO="cargo"
-
-  info "Compiling IronKey binary (this may take a few minutes)…"
-  sudo -u "$REAL_USER" "$CARGO" build \
-    --manifest-path "$SCRIPT_DIR/Cargo.toml" \
-    -p ironkey-app \
-    --release
-
-  PREBUILT="$SCRIPT_DIR/target/release/ironkey"
-  [[ -f "$PREBUILT" ]] || err "Binary not found at $PREBUILT — cargo build may have failed."
-  ok "Binary compiled: $(du -sh "$PREBUILT" | cut -f1)"
+  # os/build.sh checks its own dependencies. With Docker it compiles the app in
+  # a bookworm container; without it, compile here as the invoking user.
+  PREBUILT=""
+  if ! command -v docker >/dev/null; then
+    REAL_USER="${SUDO_USER:-$(whoami)}"
+    REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
+    CARGO="${REAL_HOME}/.cargo/bin/cargo"
+    [[ -x "$CARGO" ]] || CARGO="$(command -v cargo || true)"
+    [[ -n "$CARGO" ]] || \
+      err "Neither Docker nor cargo found. Install Docker, or Rust via: curl https://sh.rustup.rs -sSf | sh"
+    info "Compiling IronKey binary (this may take a few minutes)…"
+    sudo -u "$REAL_USER" "$CARGO" build \
+      --manifest-path "$SCRIPT_DIR/Cargo.toml" \
+      -p ironkey-app \
+      --release
+    PREBUILT="$SCRIPT_DIR/target/release/ironkey"
+    [[ -f "$PREBUILT" ]] || err "Binary not found at $PREBUILT — cargo build may have failed."
+  fi
 
   info "Running os/build.sh…"
   IRONKEY_PREBUILT="$PREBUILT" bash "$SCRIPT_DIR/os/build.sh" "$ISO"
@@ -364,7 +358,7 @@ if [[ "$QEMU" == true ]]; then
 
   # -serial stdio:       kernel console output (console=tty0) appears in this terminal
   # -machine q35:        modern chipset; better PCIe / IOMMU compatibility
-  # -device virtio-gpu:  DRM-capable GPU so cage/Wayland can open a KMS device
+  # -vga virtio:         DRM-capable GPU so cage/Wayland can open a KMS device
   # -usb + usb-tablet:   relative pointer tracking so mouse isn't grabbed
   # KVM_FLAG and BIOS_FLAG intentionally expand into multiple arguments.
   # shellcheck disable=SC2086
@@ -378,7 +372,7 @@ if [[ "$QEMU" == true ]]; then
       -smp 2 \
       -cdrom "$ISO" \
       -boot d \
-      -device virtio-gpu \
+      -vga virtio \
       -serial stdio \
       -usb -device usb-tablet \
       -no-reboot
@@ -458,5 +452,5 @@ ok "IronKey has been written to $DRIVE."
 rule
 echo ""
 echo -e "  ${CYAN}Remove the drive safely, then boot your target machine from it.${RESET}"
-echo -e "  ${CYAN}In BIOS/UEFI: set USB as first boot device and disable Secure Boot.${RESET}"
+echo -e "  ${CYAN}In BIOS/UEFI: set USB as first boot device. Secure Boot can stay on.${RESET}"
 echo ""

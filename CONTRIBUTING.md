@@ -86,7 +86,7 @@ hybrid (BIOS + UEFI) ISO with `grub-mkrescue`.
 ```bash
 # Debian/Ubuntu host (install build deps first):
 sudo apt-get install -y debootstrap squashfs-tools grub-pc-bin \
-    grub-efi-amd64-bin xorriso mtools
+    grub-efi-amd64-bin xorriso mtools dosfstools
 sudo bash os/build.sh ironkey.iso
 
 # Any other host (Arch, CachyOS, Fedora, ...): the script auto-re-executes
@@ -94,7 +94,7 @@ sudo bash os/build.sh ironkey.iso
 sudo bash os/build.sh ironkey.iso
 
 # Skip the cargo step by pointing at a prebuilt binary:
-IRONKEY_PREBUILT=target/release/ironkey sudo bash os/build.sh ironkey.iso
+sudo IRONKEY_PREBUILT=target-bookworm/release/ironkey bash os/build.sh ironkey.iso
 ```
 
 `write-usb.sh` wraps the build and flashes (or boots in QEMU with `--qemu`) in
