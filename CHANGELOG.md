@@ -5,6 +5,20 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.15] - 2026-12-28
+
+### Fixed
+
+- **Damaged and blank disks can be selected.** A disk with neither a partition table nor a
+  readable filesystem had nothing to select in the Drives panel, so it couldn't be
+  imaged, carved or formatted from the GUI.
+- **TESTDISK SCAN hung forever** and left every recovery button disabled until a reboot:
+  testdisk was waiting for a keyboard. It now runs unattended, scans the whole disk
+  rather than one partition, and writes `testdisk.log` to the destination.
+- PHOTOREC and FOREMOST results are now inside the destination folder. They used to land
+  beside it (`recovered.1`, `recovered_<date>`). The status line says where results are.
+- After cloning a whole disk, the original's volume no longer disappears from the panel.
+
 ## [1.1.14] - 2026-12-28
 
 ### Added
@@ -338,6 +352,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.15]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.15
 [1.1.14]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.14
 [1.1.13]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.13
 [1.1.12]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.12

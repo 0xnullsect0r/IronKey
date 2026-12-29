@@ -108,35 +108,37 @@ pub fn build_ddrescue_args(source: &Path, dest: &Path, mapfile: &Path) -> Vec<St
 pub fn build_photorec_args(source: &Path, dest: &Path) -> Vec<String> {
     vec![
         "/d".to_string(),
-        dest.to_string_lossy().into_owned(),
+        dest.join("photorec").to_string_lossy().into_owned(),
         "/cmd".to_string(),
         source.to_string_lossy().into_owned(),
         "wholespace,fileopt,everything,enable,search".to_string(),
     ]
 }
 
-/// Build foremost args: carve `source` into the `dest` output directory (`-T`
-/// timestamps the dir so repeated runs do not collide).
+/// Build foremost args: carve `source` into `<dest>/foremost_<timestamp>` (`-T`
+/// appends the timestamp to the `-o` name, so repeated runs do not collide and
+/// the results stay inside `dest`).
 pub fn build_foremost_args(source: &Path, dest: &Path) -> Vec<String> {
     vec![
         "-i".to_string(),
         source.to_string_lossy().into_owned(),
         "-o".to_string(),
-        dest.to_string_lossy().into_owned(),
+        dest.join("foremost").to_string_lossy().into_owned(),
         "-T".to_string(),
     ]
 }
 
-/// Build testdisk args: run with a logfile written under `dest`, scanning
-/// `source`. testdisk is primarily interactive; this drives its non-interactive
-/// logging mode so the UI can at least capture a scan.
-pub fn build_testdisk_args(source: &Path, dest: &Path) -> Vec<String> {
-    let logfile = dest.join("testdisk.log");
+/// Build testdisk args for an unattended, read-only scan of `source` (a whole
+/// disk): `analyze` searches for lost partitions, `list` lists their files,
+/// deleted ones included. Without `/cmd`, testdisk waits for a keyboard forever.
+/// The result is `testdisk.log` in the working directory, which
+/// [`run_carve_verified`] sets to the destination.
+pub fn build_testdisk_args(source: &Path) -> Vec<String> {
     vec![
         "/log".to_string(),
-        "/logname".to_string(),
-        logfile.to_string_lossy().into_owned(),
+        "/cmd".to_string(),
         source.to_string_lossy().into_owned(),
+        "analyze,list".to_string(),
     ]
 }
 
@@ -224,7 +226,7 @@ pub fn build_args(tool: CarveTool, source: &Path, dest: &Path) -> Vec<String> {
         }
         CarveTool::Photorec => build_photorec_args(source, dest),
         CarveTool::Foremost => build_foremost_args(source, dest),
-        CarveTool::Testdisk => build_testdisk_args(source, dest),
+        CarveTool::Testdisk => build_testdisk_args(source),
     }
 }
 
@@ -353,10 +355,18 @@ where
         }),
     );
 
-    let mut child = Command::new(tool.binary())
+    let mut command = Command::new(tool.binary());
+    if tool == CarveTool::Testdisk {
+        // testdisk writes its log to the working directory and needs a TERM.
+        command.current_dir(dest).env("TERM", "xterm");
+    }
+    // No keyboard, so a tool that prompts fails instead of hanging. stderr goes
+    // to the journal: nothing reads it here, and a full pipe would block.
+    let mut child = command
         .args(&args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::inherit())
         .spawn()
         .with_context(|| format!("Failed to spawn {} (is it installed?)", tool.binary()))?;
 
@@ -546,14 +556,14 @@ mod tests {
     #[test]
     fn foremost_args() {
         let args = build_foremost_args(&PathBuf::from("/dev/sdb1"), &PathBuf::from("/out"));
-        assert_eq!(args, vec!["-i", "/dev/sdb1", "-o", "/out", "-T"]);
+        assert_eq!(args, vec!["-i", "/dev/sdb1", "-o", "/out/foremost", "-T"]);
     }
 
     #[test]
     fn photorec_args_nonineractive() {
         let args = build_photorec_args(&PathBuf::from("/dev/sdb1"), &PathBuf::from("/out"));
         assert_eq!(args[0], "/d");
-        assert_eq!(args[1], "/out");
+        assert_eq!(args[1], "/out/photorec");
         assert!(args.iter().any(|a| a == "/cmd"));
         assert!(args.iter().any(|a| a.contains("search")));
     }
@@ -574,6 +584,12 @@ mod tests {
         assert_eq!(args[3], dir.join("sdb1.img").to_string_lossy());
         assert_eq!(args[4], dir.join("sdb1.img.map").to_string_lossy());
         assert_eq!(hashes_report_path(&img), dir.join("sdb1.img.hashes.txt"));
+    }
+
+    #[test]
+    fn testdisk_args_are_unattended() {
+        let args = build_testdisk_args(Path::new("/dev/sdb"));
+        assert_eq!(args, vec!["/log", "/cmd", "/dev/sdb", "analyze,list"]);
     }
 
     #[test]

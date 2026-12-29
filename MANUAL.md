@@ -276,7 +276,9 @@ passphrase modal opens first (see [§7](#7-mounting-encrypted-and-foreign-volume
 Otherwise it auto-detects the filesystem and mounts it **read-only** at
 `/mnt/ironkey/<name>`. The file browser opens the new mount point, and the Recovery
 panel's *Mounted volume* path is filled in for you. Filesystems written directly on a
-whole disk (no partition table) appear as a single volume named after the disk.
+whole disk (no partition table) appear as a single volume named after the disk. So do
+blank disks and disks whose partition table is damaged, so they can still be imaged,
+carved or formatted.
 
 #### UNMOUNT
 Unmounts the selected partition (uses a lazy detach, `MNT_DETACH`). Also bound to
@@ -600,11 +602,12 @@ directory* field. Then choose a tool:
   writing an image plus a resumable mapfile into the destination. This is the tool to
   reach for first on failing/clicking drives: it images what it can and can resume.
 - **PHOTOREC** — signature-based file carving (runs non-interactively, recovering every
-  supported type into the destination).
-- **FOREMOST** — header/footer file carving into a timestamped output directory.
-- **TESTDISK SCAN** — runs testdisk in its logging mode, writing `testdisk.log` to the
-  destination (partition-table/filesystem recovery is otherwise an interactive task —
-  run `testdisk` from a raw VT for the full UI).
+  supported file type) into `photorec.1/` in the destination; later runs get the next number.
+- **FOREMOST** — header/footer file carving into `foremost_<timestamp>/` in the destination.
+- **TESTDISK SCAN** — searches the **whole disk** holding the selected volume for lost
+  partitions and lists the files it finds, deleted ones included. It only reads the disk;
+  the result is `testdisk.log` in the destination. To repair a partition table, run
+  `testdisk` from a raw VT for the full interactive UI.
 
 A progress overlay appears while a tool runs. Only `ddrescue` emits byte-accurate
 progress; the carvers report indeterminate progress and close the overlay when they

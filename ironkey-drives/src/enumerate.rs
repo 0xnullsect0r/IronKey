@@ -183,10 +183,11 @@ fn read_drive_info(name: &str, sys_path: &Path, device_path: &Path) -> Result<Dr
     let serial = read_sys_str(&sys_path.join("device/serial"));
 
     let mut partitions = enumerate_partitions(name, sys_path)?;
-    // A filesystem written straight onto the whole device (no partition
-    // table: "superfloppy" USB sticks, dd'd images) has no partition entries.
-    // Expose the device itself so it can still be mounted and recovered.
-    if partitions.is_empty() && fs_uuid(sys_path, device_path).is_some() {
+    // No partition entries: a filesystem written straight onto the device
+    // ("superfloppy" USB sticks, dd'd images), a blank disk, or a damaged one
+    // whose table is gone. List the device itself so it can be selected, whether
+    // to mount, format, image or recover it.
+    if partitions.is_empty() && size_bytes > 0 {
         partitions.push(read_partition_info(name, sys_path, device_path)?);
     }
 

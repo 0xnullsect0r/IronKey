@@ -1277,7 +1277,17 @@ impl IronKeyApp {
 
             Message::RecoveryCarve(tool) => {
                 if let Some(dev) = self.selected_partition.clone() {
-                    let source = std::path::PathBuf::from(format!("/dev/{}", dev));
+                    // TestDisk looks for lost partitions, so it gets the whole
+                    // disk; the other tools read the selected volume.
+                    let source = if tool == ironkey_recovery::CarveTool::Testdisk {
+                        self.drives
+                            .iter()
+                            .find(|d| d.partitions.iter().any(|p| p.device == dev))
+                            .map(|d| d.device_path.clone())
+                    } else {
+                        None
+                    }
+                    .unwrap_or_else(|| std::path::PathBuf::from(format!("/dev/{}", dev)));
                     if self.recovery_dest.trim().is_empty() {
                         self.recovery_status = "Enter a destination directory first".to_string();
                         return Task::none();
@@ -1294,7 +1304,11 @@ impl IronKeyApp {
                     return Task::perform(
                         async move {
                             match ironkey_recovery::run_carve(tool, &source, &dest, 0, |_| {}) {
-                                Ok(_) => format!("{} finished", tool.display_name()),
+                                Ok(_) => format!(
+                                    "{} finished. Results are in {}",
+                                    tool.display_name(),
+                                    dest.display()
+                                ),
                                 Err(e) => format!("Error: {}", e),
                             }
                         },
