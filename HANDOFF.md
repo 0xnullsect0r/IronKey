@@ -103,7 +103,9 @@ Verified in QEMU, results compared from the host:
   refused with "too small to make a usable filesystem"; the buttons kept the same position through three status
   messages; INFO says "Unmounted" for an ext4 volume; after a clone both disks still list their volume; each
   operation has start and complete/failed lines in the audit log.
-- GRUB, Secure Boot, LVM and the password resets weren't re-run on v1.1.16; that code hasn't changed since they passed.
+- LVM re-checked on v1.1.16, because v1.1.15 changed how volumes are listed: the LV mounts, and DETECT/BOOT starts
+  a Debian with its root on LVM (login prompt).
+- Secure Boot and the password resets weren't re-run on v1.1.16; that code hasn't changed since they passed.
 
 ## Follow-up checks on v1.1.13 (2026-12-28, Grace)
 
