@@ -1583,7 +1583,8 @@ impl IronKeyApp {
                 theme::ACCENT_DANGER
             } else {
                 theme::ACCENT_SUCCESS
-            });
+            })
+            .width(Length::Fill);
 
         // Disk I/O
         let io_info = text(format!(
@@ -1594,16 +1595,20 @@ impl IronKeyApp {
         .size(11)
         .color(theme::TEXT_SECONDARY);
 
+        // Equal side columns and a fixed height keep the buttons in one place.
+        // They used to slide with the status text, which put WIPE where FORMAT
+        // had just been.
         container(
             row![
                 text(partition_info)
                     .size(12)
                     .color(theme::TEXT_SECONDARY)
-                    .width(Length::FillPortion(2)),
+                    .width(Length::FillPortion(1)),
                 actions,
-                disk_status,
-                Space::new().width(Length::Fill),
-                io_info,
+                row![disk_status, io_info]
+                    .spacing(8)
+                    .align_y(iced::Center)
+                    .width(Length::FillPortion(1)),
             ]
             .spacing(8)
             .align_y(iced::Center)
@@ -1611,6 +1616,9 @@ impl IronKeyApp {
         )
         .style(theme::header_style)
         .width(Length::Fill)
+        .height(46)
+        .align_y(iced::Center)
+        .clip(true)
         .into()
     }
 

@@ -233,17 +233,20 @@ pub fn format_partition(device_path: &Path, opts: &FormatOpts) -> Result<()> {
     ));
 
     log::info!("Running: {:?}", cmd);
-    let status = cmd
-        .status()
+    let output = cmd
+        .output()
         .with_context(|| format!("Failed to run {}", binary))?;
 
-    if !status.success() {
-        anyhow::bail!(
-            "{} failed on {} (exit: {})",
-            binary,
-            device_path.display(),
-            status
-        );
+    if !output.status.success() {
+        // Show the tool's own reason (e.g. "too small") if it gave one.
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr
+            .lines()
+            .map(str::trim)
+            .find(|l| l.to_ascii_lowercase().contains("error"))
+            .or_else(|| stderr.lines().map(str::trim).rfind(|l| !l.is_empty()))
+            .unwrap_or("no reason given");
+        anyhow::bail!("{} ({}): {}", binary, output.status, reason);
     }
     Ok(())
 }

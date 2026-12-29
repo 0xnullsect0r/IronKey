@@ -5,6 +5,14 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.16] - 2026-12-28
+
+### Fixed
+
+- **The disk buttons no longer move.** MOUNT … INFO slid sideways whenever the status
+  text changed, so WIPE could end up where FORMAT had just been. They now stay put.
+- A failed FORMAT shows the reason given by the tool, such as a disk that is too small.
+
 ## [1.1.15] - 2026-12-28
 
 ### Fixed
@@ -352,6 +360,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.16]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.16
 [1.1.15]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.15
 [1.1.14]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.14
 [1.1.13]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.13
