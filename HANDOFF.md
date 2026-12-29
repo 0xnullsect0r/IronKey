@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-28 (afternoon). Current release: **v1.1.18**.
+Last updated 2026-12-28 (afternoon). Current release: **v1.1.19**.
 
 ## State
 
@@ -10,7 +10,7 @@ anything. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds
 the binary in `rust:1-bookworm`, runs `os/build.sh`, and publishes the ISO and
 a `.sha256` file (about 12 min).
 
-- **Release v1.1.18** is Latest (see "v1.1.17 and v1.1.18"). The older release details that
+- **Release v1.1.19** is Latest (see "v1.1.19"). The older release details that
   follow are kept for reference.
 - **Release v1.1.4** was marked Latest, not a draft. The assets are
   `ironkey-v1.1.4.iso` (553,875,456 bytes) and `ironkey-v1.1.4.iso.sha256`. sha256
@@ -77,6 +77,19 @@ QEMU processes, so this ran on Grace with the published v1.1.13 ISO (`sha256sum 
 - To repeat it on a Debian host: `apt install qemu-system-x86 ovmf socat imagemagick lvm2 mdadm`; `scripts/qemu-gui/vm.sh`
   now finds Debian's OVMF (`/usr/share/OVMF/*_4M.fd`). Build the LVM/RAID images with `sudo losetup`.
 
+## v1.1.19 (2026-12-28, Grace): disks in use, drive types
+
+- FORMAT, WIPE, CLONE and NEW TABLE share one check, `ironkey_drives::ops::ensure_not_in_use`: /proc/mounts plus an
+  `O_EXCL` open, which fails for mounted partitions and active LVM/RAID members. Before, only mounted disks were refused.
+- Drives were all labelled HDD (sysfs `0`/`1` parsed as `true`/`false`). Now SSD, NVMe (SSD) and removable (USB).
+- UNMOUNT clears the Recovery source.
+- Verified on the v1.1.19 ISO in QEMU: on an active LVM disk all four operations are refused (each logged as
+  `disk_op_failed`), the image hash is unchanged and its volume still mounts; a free USB disk wipes; SSD, NVMe and USB
+  labels are right. BIOS smoke test PASS, `sha256sum -c` OK. A RAID member wasn't tried.
+- SMART in INFO works for SATA (v1.1.17); NVMe shows "not available", use `smartctl` in the terminal.
+- v1.1.18 checked too: LIST WINDOWS ACCOUNTS on a non-Windows disk gives "Could not find a SAM hive"; UNMOUNT reports
+  success and the browser returns to `/`.
+
 ## v1.1.17 and v1.1.18 (2026-12-28, Grace): file browser and hidden failures
 
 - v1.1.17: Copy, Cut, Rename, Delete and Props had never worked: a click always opened the entry, so nothing could be
@@ -128,7 +141,7 @@ Verified in QEMU, results compared from the host:
 
 ## USB stick and watcher
 
-- **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.18** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
+- **P515 stick carried v1.1.13 when last checked (2026-12-28); it needs v1.1.19** (usb-stick HANDOFF, refreshed 2026-12-27 22:20; booted the IronKey 1.1.13
   GUI from the real stick in QEMU). Its `p515-watch.timer` auto-stages and verifies each new IronKey
   release on the laptop.
 - **Real-hardware test** is the only open item, and only Ari can do it: tracked in GitHub issue #11 (checklist).
