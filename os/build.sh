@@ -20,6 +20,9 @@ REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 OUTPUT="${1:-ironkey.iso}"
 # Resolve OUTPUT to an absolute path so it's reachable from inside Docker too
 [[ "$OUTPUT" = /* ]] || OUTPUT="$(pwd)/$OUTPUT"
+# A TMPDIR from the caller's shell doesn't exist inside the chroot, where package
+# scripts would then fail to create temporary files.
+unset TMPDIR
 BUILD_DIR="/tmp/ironkey-build-$$"
 ROOTFS_DIR="${BUILD_DIR}/rootfs"
 ISO_DIR="${BUILD_DIR}/iso"
