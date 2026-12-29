@@ -186,7 +186,7 @@ fn read_drive_info(name: &str, sys_path: &Path, device_path: &Path) -> Result<Dr
     // A filesystem written straight onto the whole device (no partition
     // table: "superfloppy" USB sticks, dd'd images) has no partition entries.
     // Expose the device itself so it can still be mounted and recovered.
-    if partitions.is_empty() && lookup_symlink_dir("/dev/disk/by-uuid", device_path).is_some() {
+    if partitions.is_empty() && fs_uuid(sys_path, device_path).is_some() {
         partitions.push(read_partition_info(name, sys_path, device_path)?);
     }
 
@@ -248,8 +248,9 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
         read_sys_str(&sys_path.join("start")).and_then(|s| s.parse().ok());
 
     let (filesystem, mount_point) = get_mount_info(device_path);
-    let uuid = lookup_symlink_dir("/dev/disk/by-uuid", device_path);
-    let label = lookup_symlink_dir("/dev/disk/by-label", device_path);
+    let uuid = fs_uuid(sys_path, device_path);
+    let label = udev_property(sys_path, "ID_FS_LABEL_ENC")
+        .or_else(|| lookup_symlink_dir("/dev/disk/by-label", device_path));
 
     let status = if let Some(ref mp) = mount_point {
         PartitionStatus::Mounted(mp.clone())
@@ -332,6 +333,34 @@ fn parse_proc_mounts(content: &str, device_str: &str) -> (Option<String>, Option
     (None, None)
 }
 
+/// Filesystem UUID of a block device.
+///
+/// udev's per-device record comes first: `/dev/disk/by-uuid` has one link per
+/// UUID, so after cloning a disk only one of the two copies owns it and the
+/// other would look as if it had no filesystem.
+#[cfg(target_os = "linux")]
+fn fs_uuid(sys_path: &Path, device_path: &Path) -> Option<String> {
+    udev_property(sys_path, "ID_FS_UUID_ENC")
+        .or_else(|| lookup_symlink_dir("/dev/disk/by-uuid", device_path))
+}
+
+/// Property `key` from udev's record of the block device at `sys_path`.
+#[cfg(target_os = "linux")]
+fn udev_property(sys_path: &Path, key: &str) -> Option<String> {
+    let dev = read_sys_str(&sys_path.join("dev"))?;
+    let record = fs::read_to_string(format!("/run/udev/data/b{dev}")).ok()?;
+    parse_udev_property(&record, key)
+}
+
+/// Find `E:<key>=<value>` in a udev database record.
+fn parse_udev_property(record: &str, key: &str) -> Option<String> {
+    record
+        .lines()
+        .filter_map(|l| l.strip_prefix("E:")?.split_once('='))
+        .find(|(k, v)| *k == key && !v.is_empty())
+        .map(|(_, v)| v.to_string())
+}
+
 /// Resolve symlinks in `dir` to find the entry pointing at `target_device`.
 /// Returns the entry filename (UUID or label) if found.
 fn lookup_symlink_dir(dir: &str, target_device: &Path) -> Option<String> {
@@ -395,6 +424,17 @@ mod tests {
         ));
         assert!(!is_lvm_dm_uuid("CRYPT-LUKS2-0123-luks-sda2"));
         assert!(!is_lvm_dm_uuid(""));
+    }
+
+    #[test]
+    fn udev_property_parsing() {
+        let rec = "S:disk/by-uuid/ab-12\nE:ID_FS_UUID=ab-12\nE:ID_FS_UUID_ENC=ab-12\nE:ID_FS_LABEL_ENC=\n";
+        assert_eq!(
+            parse_udev_property(rec, "ID_FS_UUID_ENC").as_deref(),
+            Some("ab-12")
+        );
+        assert_eq!(parse_udev_property(rec, "ID_FS_LABEL_ENC"), None);
+        assert_eq!(parse_udev_property(rec, "ID_FS"), None);
     }
 
     #[test]
