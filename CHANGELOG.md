@@ -5,6 +5,14 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- DETECT INSTALLED OS and LIST WINDOWS ACCOUNTS show an error if they fail. They used to
+  report "0 found", as if there were none.
+- UNMOUNT reports success or failure, and the file browser leaves the unmounted folder.
+
 ## [1.1.17] - 2026-12-28
 
 ### Fixed

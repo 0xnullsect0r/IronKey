@@ -472,12 +472,22 @@ impl IronKeyApp {
             }
 
             Message::UnmountSelected => {
-                if let Some(ref dev) = self.selected_partition {
-                    if let Some(part) = self.find_partition(dev) {
-                        if let ironkey_drives::PartitionStatus::Mounted(ref mp) = part.status {
-                            let _ = ironkey_mount::unmount(mp);
-                        }
-                    }
+                let Some(dev) = self.selected_partition.clone() else {
+                    return Task::none();
+                };
+                let Some(ironkey_drives::PartitionStatus::Mounted(mp)) =
+                    self.find_partition(&dev).map(|p| p.status.clone())
+                else {
+                    return Task::none();
+                };
+                if let Err(e) = ironkey_mount::unmount(&mp) {
+                    self.disk_status = format!("Error: could not unmount {}: {e:#}", mp.display());
+                    return Task::none();
+                }
+                self.disk_status = format!("Unmounted /dev/{dev}");
+                // Don't leave the browser inside a folder that is gone.
+                if self.current_path.starts_with(&mp) {
+                    return self.update(Message::NavigateTo("/".into()));
                 }
                 Task::none()
             }
@@ -1196,8 +1206,11 @@ impl IronKeyApp {
                 self.recovery_busy = true;
                 self.recovery_status = "Detecting installed operating systems…".to_string();
                 Task::perform(
-                    async { ironkey_recovery::detect_installed_oses().unwrap_or_default() },
-                    Message::RecoveryOsDetected,
+                    async { ironkey_recovery::detect_installed_oses() },
+                    |r| match r {
+                        Ok(found) => Message::RecoveryOsDetected(found),
+                        Err(e) => Message::RecoveryOpFinished(format!("Error: {e:#}")),
+                    },
                 )
             }
             Message::RecoveryOsDetected(list) => {
@@ -1224,8 +1237,11 @@ impl IronKeyApp {
                 self.recovery_busy = true;
                 self.recovery_status = "Listing Windows accounts…".to_string();
                 Task::perform(
-                    async move { ironkey_recovery::list_windows_accounts(&mount).unwrap_or_default() },
-                    Message::RecoveryWinAccountsLoaded,
+                    async move { ironkey_recovery::list_windows_accounts(&mount) },
+                    |r| match r {
+                        Ok(found) => Message::RecoveryWinAccountsLoaded(found),
+                        Err(e) => Message::RecoveryOpFinished(format!("Error: {e:#}")),
+                    },
                 )
             }
             Message::RecoveryWinAccountsLoaded(accounts) => {
