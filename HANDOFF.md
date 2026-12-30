@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-29. Current release: **v1.1.21**.
+Last updated 2026-12-29. Current release: **v1.1.22**.
 
 ## What it is
 

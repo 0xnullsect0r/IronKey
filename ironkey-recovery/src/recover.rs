@@ -658,6 +658,11 @@ mod tests {
         assert_eq!(img, dir.join("sdb1.img"));
         assert_eq!(map, dir.join("sdb1.img.map"));
 
+        // A folder that doesn't exist yet, as the Recovery panel passes it.
+        let missing = Path::new("/no-such-dir/recovered").join("");
+        let (img_new, _) = resolve_ddrescue_paths(Path::new("/dev/sdb1"), &missing);
+        assert_eq!(img_new, Path::new("/no-such-dir/recovered/sdb1.img"));
+
         let args = build_args(CarveTool::Ddrescue, &PathBuf::from("/dev/sdb1"), &dir);
         assert_eq!(args[2], dir.join("sdb1.img").to_string_lossy());
         assert_eq!(args[3], dir.join("sdb1.img.map").to_string_lossy());

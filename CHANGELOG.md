@@ -5,6 +5,16 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.22] - 2026-12-29
+
+### Fixed
+
+- **DDRESCUE IMAGE as the first recovery step** wrote the image as a file named like the
+  destination folder (`/mnt/ironkey/recovered`) when that folder didn't exist yet, which
+  then blocked the other recovery tools. It now creates the folder and writes
+  `sdb.img` into it.
+- CLONE's message about unreadable data fits in the status bar.
+
 ## [1.1.21] - 2026-12-29
 
 ### Fixed
@@ -425,6 +435,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.22]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.22
 [1.1.21]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.21
 [1.1.20]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.20
 [1.1.19]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.19

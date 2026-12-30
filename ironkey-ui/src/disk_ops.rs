@@ -284,10 +284,9 @@ pub fn run_clone(
     let unread = ironkey_recovery::recover::unread_bytes(&mapfile);
     if unread > 0 {
         anyhow::bail!(
-            "{unread} bytes of {} could not be read; the rest was cloned to {} (mapfile {})",
+            "{unread} bytes of {} could not be read; the rest was cloned to {}",
             source.display(),
-            dest.display(),
-            mapfile.display()
+            dest.display()
         );
     }
     Ok(format!(

@@ -1322,7 +1322,9 @@ impl IronKeyApp {
                             match ironkey_recovery::recover::run_carve_verified(
                                 tool,
                                 &source,
-                                &dest,
+                                // The trailing slash says "folder": ddrescue would
+                                // take a missing one for the image's file name.
+                                &dest.join(""),
                                 0,
                                 true,
                                 |_| {},
@@ -1338,7 +1340,7 @@ impl IronKeyApp {
                                     tool.display_name(),
                                     dest.display()
                                 ),
-                                Err(e) => format!("Error: {}", e),
+                                Err(e) => format!("Error: {e:#}"),
                             }
                         },
                         Message::RecoveryOpFinished,
