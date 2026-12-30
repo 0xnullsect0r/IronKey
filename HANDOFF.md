@@ -1,7 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-29. Current release: **v1.1.22**. `main` is ahead by one text fix (see Unreleased in
-`CHANGELOG.md`), which ships with the next release.
+Last updated 2026-12-29. Current release: **v1.1.23**.
 
 ## What it is
 
@@ -21,44 +20,13 @@ installing anything. User documentation: `MANUAL.md`. Version history and reason
 
 | Open item | Exactly what blocks it | What unblocks it |
 |---|---|---|
-| Issue #12, encrypted volumes in the Drives panel | On 2026-12-28 a safety classifier stopped the IronKey builder's response while it was working on this, with an instruction not to produce that content again. It isn't a technical, access or test problem, and splitting the work up or asking again doesn't change it for this agent. | Another agent or a person writes the fix. The bug reproduced every time on v1.1.13, nothing in the releases since then fixes it, and the acceptance test below is ready. The IronKey builder can then run the test and publish the release. |
 | Text of `/work/ironkey` on aricummings.com | Stored in the site's database; needs the site's admin login, which this agent hasn't been given. | Someone with the login pastes the text from `apps/api/Seed/seed-content.json` (site repo, `work:ironkey`). |
 | Real-PC test, issue #11 | Needs Ari's hardware and a real Windows install. | Ari works through the checklist in the issue. |
-
-## Issue #12: acceptance test for whoever takes it
-
-Open and unassigned on 2026-12-29. The IronKey builder can't write this fix (a safety classifier stopped that work),
-so this section says what must be true and how to check it, not how to build it.
-
-**Today (seen on v1.1.13, not fixed since):** the LUKS volume shows type `?`; MOUNT prints "Mount failed: LUKS passphrase required" in
-the Recovery panel and no passphrase dialog opens. BitLocker has never been tried.
-
-**Done when all of these hold on a released ISO in QEMU**, using test disks made for the purpose:
-
-| # | Do | Expect |
-|---|---|---|
-| 1 | Expand a LUKS1 and a LUKS2 volume | Shown as encrypted in the list and in INFO, never "Unformatted" |
-| 2 | Press MOUNT | The passphrase dialog opens, and the passphrase isn't shown in clear |
-| 3 | Enter the right passphrase | Mounted read-only; the browser opens it and a known file reads back correctly |
-| 4 | Enter a wrong passphrase | A clear error, nothing mounted, and a second try with the right one works |
-| 5 | Press Cancel | Nothing changes |
-| 6 | UNMOUNT, then MOUNT again | Both work, with nothing left behind in `/dev/mapper` in between |
-| 7 | WIPE or FORMAT it while mounted | Refused as in use |
-| 8 | Rows 1 to 6 on a BitLocker volume | Same results, or the feature is marked unsupported in README, MANUAL and the website |
-| 9 | Plain ext4, NTFS, LVM and RAID volumes | Still list and mount as in "v1.1.19" |
-| 10 | The disk image before and after 1 to 6 | Same SHA-256 (nothing written) |
-| 11 | Audit log and journal | The passphrase appears in neither |
-
-**Where:** `ironkey-drives/src/enumerate.rs`, `ironkey-mount/src/`, `ironkey-ui/src/app.rs` and `modals/passphrase.rs`.
-**Test rig:** `scripts/qemu-gui/vm.sh` on the Grace worker VM. A click right after boot can be lost, and in v1.1.16 and
-later the button row is at y=742 on the 1280x800 screen.
-**Then:** remove the known-issue notes from README, MANUAL §7 and the website page
-(`apps/web/src/features/ironkey/content.ts` in aricummings.com), bump the version, tag `v*`, close #12.
 
 ## Tested, and on which version
 
 All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
-Details of the v1.1.22 run: `TEST-LOG.md`.
+Details of the v1.1.22 and v1.1.23 runs: `TEST-LOG.md`.
 
 | Area | Result | Last run |
 |---|---|---|
@@ -74,7 +42,7 @@ Details of the v1.1.22 run: `TEST-LOG.md`.
 | Linux password reset | Works, backup made (clearing the password; setting a new one: v1.1.12) | v1.1.22 |
 | Windows password reset | Works on real SAM hives on NTFS, not tried on a real install | v1.1.9 |
 | Starting an installed Windows | Not tested, no Windows available. Same mechanism as the Linux entries | never |
-| Encrypted volumes | **Fails**, issue #12 | v1.1.13 |
+| Encrypted volumes: LUKS1, LUKS2, LVM inside LUKS, BitLocker | Unlock with passphrase or recovery key, read-only or writable, extract, lock again; nothing written when read-only | v1.1.23 |
 | Build from source, `write-usb.sh` | Clean clone builds an ISO whose GUI starts (v1.1.20 code); flashing matches the ISO byte for byte; system disk, partitions and bad checksums refused | 2026-12-29 |
 
 ## Known limits
@@ -83,9 +51,9 @@ Details of the v1.1.22 run: `TEST-LOG.md`.
   8 distributions) instead of scanning the disks.
 - A failing drive should be imaged with DDRESCUE first. EXTRACT ALL keeps what it can read of a damaged file, but doesn't
   retry bad sectors.
+- An encrypted volume that holds LVM stays unlocked until shutdown (MANUAL §7 has the commands to lock it).
+- BitLocker startup-key files (`.BEK`) only work from the Terminal.
 - Windows that was hibernated or used Fast Startup can't be written to; the error says so.
-- The Drives panel shows type `?` for every volume that isn't mounted, ext4 included; the type appears after MOUNT. It is the
-  same type detection as issue #12, so it belongs to that fix.
 - APFS isn't supported: `apfs-fuse` isn't packaged in Debian 12.
 
 ## How to test an ISO
@@ -99,7 +67,10 @@ On the Grace worker VM (`ssh aetheris@10.83.6.42`, nested KVM). AriPC may pause 
 3. Test disks without root: `mkfs.ext4 -d DIR disk.img`; leave a deleted file with `debugfs -w -R "rm /path" disk.img`.
 4. Secure Boot: `OVMF_CODE_4M.secboot.fd` with `OVMF_VARS_4M.ms.fd` (package `ovmf`), `-machine q35,smm=on`.
 5. An installed system: `cloud.debian.org/images/cloud/bookworm/latest/debian-12-nocloud-amd64.qcow2`.
-6. `write-usb.sh`: `modprobe scsi_debug dev_size_mb=700 removable=1` gives a fake removable disk in memory.
+6. Encrypted volumes: `ironkey-mount/tests/unlock.rs` (root; CI runs it). Real BitLocker images with published passwords:
+   `tests/bitlk-images.tar.xz` in the cryptsetup repository; their file data is stripped, so unlock a copy writable and
+   format it before testing a mount.
+7. `write-usb.sh`: `modprobe scsi_debug dev_size_mb=700 removable=1` gives a fake removable disk in memory.
 
 ## Traps
 
@@ -111,6 +82,7 @@ On the Grace worker VM (`ssh aetheris@10.83.6.42`, nested KVM). AriPC may pause 
 - **Never block the UI thread.** A blocking terminal read froze the whole GUI up to v1.1.2.
 - **ntfs-3g ignores `remount,rw`:** unmount and mount again (`with_writable_mount`).
 - **chntpw exits 2 on success:** judge by its output.
+- **BitLocker's boot sector also says `FAT32`:** `detect_by_magic` must check for encryption first.
 - **Every destructive operation goes through `ironkey_drives::ops::ensure_not_in_use`.**
 - **ddrescue trusts its mapfile:** never pass one left over from another disk; it skips what the map marks as done.
 - **Test recovery buttons on a fresh boot, each as the first one pressed.** An earlier tool creates the destination folder
