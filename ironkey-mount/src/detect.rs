@@ -113,12 +113,26 @@ pub fn detect_filesystem(device_path: &Path) -> Result<FsType> {
     Ok(detect_by_magic(&buf[..n]))
 }
 
+/// BitLocker's volume identifier, 4967d63b-2e29-4ad8-8399-f6a339e3d001.
+const BITLOCKER_GUID: &[u8] = b"\x3b\xd6\x67\x49\x29\x2e\xd8\x4a\x83\x99\xf6\xa3\x39\xe3\xd0\x01";
+
 /// Pure-function magic-byte detection (testable without a real device).
 pub fn detect_by_magic(buf: &[u8]) -> FsType {
     macro_rules! sig_at {
         ($offset:expr, $magic:expr) => {
             buf.len() > $offset + $magic.len() && &buf[$offset..$offset + $magic.len()] == $magic
         };
+    }
+
+    // Encryption comes first: BitLocker's boot sector also says "FAT32".
+    // LUKS: "LUKS\xBA\xBE" at offset 0
+    if sig_at!(0, b"LUKS\xBA\xBE") {
+        return FsType::Luks;
+    }
+    // BitLocker: "-FVE-FS-" at offset 3; BitLocker To Go (USB sticks) has its
+    // identifier, a GUID, at offset 424 instead.
+    if sig_at!(3, b"-FVE-FS-") || sig_at!(424, BITLOCKER_GUID) {
+        return FsType::BitLocker;
     }
 
     // ext2/3/4: magic 0xEF53 (little-endian) at offset 0x438 (1080).
@@ -192,16 +206,6 @@ pub fn detect_by_magic(buf: &[u8]) -> FsType {
         return FsType::Iso9660;
     }
 
-    // LUKS: "LUKS\xBA\xBE" at offset 0
-    if buf.len() > 6 && &buf[0..6] == b"LUKS\xBA\xBE" {
-        return FsType::Luks;
-    }
-
-    // BitLocker: "-FVE-FS-" at offset 3
-    if buf.len() > 11 && &buf[3..11] == b"-FVE-FS-" {
-        return FsType::BitLocker;
-    }
-
     // APFS: "NXSB" at offset 32
     if buf.len() > 36 && &buf[32..36] == b"NXSB" {
         return FsType::Apfs;
@@ -255,6 +259,21 @@ mod tests {
         let mut buf = [0u8; 512];
         buf[0..6].copy_from_slice(b"LUKS\xBA\xBE");
         assert_eq!(detect_by_magic(&buf), FsType::Luks);
+    }
+
+    #[test]
+    fn bitlocker_is_not_mistaken_for_fat() {
+        // As written by Windows, on an internal disk and on a USB stick.
+        let mut disk = [0u8; 512];
+        disk[3..11].copy_from_slice(b"-FVE-FS-");
+        disk[82..90].copy_from_slice(b"FAT32   ");
+        assert_eq!(detect_by_magic(&disk), FsType::BitLocker);
+
+        let mut stick = [0u8; 512];
+        stick[3..11].copy_from_slice(b"MSWIN4.1");
+        stick[82..90].copy_from_slice(b"FAT32   ");
+        stick[424..440].copy_from_slice(BITLOCKER_GUID);
+        assert_eq!(detect_by_magic(&stick), FsType::BitLocker);
     }
 
     #[test]

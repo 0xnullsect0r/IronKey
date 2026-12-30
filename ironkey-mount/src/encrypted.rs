@@ -83,6 +83,8 @@ fn open(
         Some(0) => Ok(mapper),
         Some(2) => bail!("Wrong passphrase or recovery key"),
         Some(5) => bail!("{} is already unlocked or in use", device.display()),
+        // For some BitLocker volumes a wrong key gives a general error and no text.
+        _ if out.stderr.is_empty() => bail!("Could not unlock it; check the key"),
         _ => bail!(
             "cryptsetup could not unlock {}: {}",
             device.display(),
