@@ -30,7 +30,7 @@ Details of the v1.1.22 and v1.1.23 runs: `TEST-LOG.md`.
 
 | Area | Result | Last run |
 |---|---|---|
-| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | v1.1.22; as a USB disk v1.1.20 |
+| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | v1.1.23 |
 | Secure Boot on (Microsoft keys) | GUI, kernel locked down; startup menu starts an installed Debian (menu: v1.1.19) | v1.1.22 |
 | Start an installed Linux from the GUI (kexec) | Debian login; also with root on LVM and separate `/boot` | v1.1.19, LVM v1.1.16 |
 | EXTRACT ALL | Checksums verify, source unchanged; carries on past unreadable files | v1.1.20 |
