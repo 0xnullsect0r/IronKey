@@ -28,6 +28,9 @@ pub enum FsType {
     Luks,
     BitLocker,
     VeraCrypt,
+    // ── Volume manager ───────────────────────────────────────────────────────
+    /// LVM physical volume: holds logical volumes, not a filesystem
+    Lvm,
     // ── FUSE / userspace ─────────────────────────────────────────────────────
     Apfs,
     Zfs,
@@ -72,6 +75,7 @@ impl FsType {
             Self::Luks => "LUKS",
             Self::BitLocker => "BitLocker",
             Self::VeraCrypt => "VeraCrypt",
+            Self::Lvm => "LVM",
             Self::Apfs => "APFS",
             Self::Zfs => "ZFS",
             Self::Unknown => "unknown",
@@ -211,6 +215,14 @@ pub fn detect_by_magic(buf: &[u8]) -> FsType {
         }
     }
 
+    // LVM: "LABELONE" in one of the first four sectors, type "LVM2 001" 24 bytes in
+    if (0..4).any(|sector| {
+        let at = sector * 512;
+        sig_at!(at, b"LABELONE") && sig_at!(at + 24, b"LVM2 001")
+    }) {
+        return FsType::Lvm;
+    }
+
     // ZFS and VeraCrypt are intentionally not magic-detected here: ZFS labels
     // live at 128 KiB offsets and VeraCrypt volumes have no cleartext magic.
 
@@ -243,6 +255,14 @@ mod tests {
         let mut buf = [0u8; 512];
         buf[0..6].copy_from_slice(b"LUKS\xBA\xBE");
         assert_eq!(detect_by_magic(&buf), FsType::Luks);
+    }
+
+    #[test]
+    fn detect_lvm_label_in_the_second_sector() {
+        let mut buf = [0u8; 4096];
+        buf[512..520].copy_from_slice(b"LABELONE");
+        buf[536..544].copy_from_slice(b"LVM2 001");
+        assert_eq!(detect_by_magic(&buf), FsType::Lvm);
     }
 
     #[test]

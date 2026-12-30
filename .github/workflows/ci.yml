@@ -55,3 +55,9 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      # Real LUKS images on loop devices; needs root.
+      - name: Test unlocking encrypted volumes
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+        run: cargo test -p ironkey-mount --test unlock -- --ignored

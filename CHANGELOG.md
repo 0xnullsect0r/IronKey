@@ -5,7 +5,19 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.23] - 2026-12-29
+
+### Added
+
+- **Encrypted drives open from the Drives panel.** Select a LUKS or BitLocker volume, press
+  MOUNT and enter its passphrase or BitLocker recovery key. It is mounted read-only unless you
+  tick "Allow changes", and UNMOUNT locks it again. LVM inside LUKS works too (#12).
+- The Drives panel shows the filesystem type of volumes that aren't mounted, instead of `?`.
+
+### Changed
+
+- BitLocker is opened with `cryptsetup` instead of `dislocker`, which put the password on the
+  command line, visible in the process list.
 
 ### Fixed
 
@@ -442,6 +454,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.23]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.23
 [1.1.22]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.22
 [1.1.21]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.21
 [1.1.20]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.20

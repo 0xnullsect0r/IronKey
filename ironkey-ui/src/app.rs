@@ -52,6 +52,10 @@ pub enum Modal {
     Passphrase {
         device: String,
         passphrase: String,
+        /// Mount writable instead of read-only.
+        writable: bool,
+        /// Why the previous attempt failed, or empty.
+        error: String,
     },
     Confirm {
         title: String,
@@ -148,6 +152,13 @@ pub enum Message {
     // Modal
     ModalConfirmTextChanged(String),
     ModalPassphraseChanged(String),
+    ModalWritableToggled(bool),
+    /// An encrypted volume was unlocked, or not.
+    UnlockFinished {
+        device: String,
+        writable: bool,
+        result: Result<ironkey_mount::Unlocked, String>,
+    },
     ModalFsTypeChanged(ironkey_drives::ops::FormatFsType),
     ModalCloneDestChanged(String),
     ModalConfirm,
@@ -450,10 +461,14 @@ impl IronKeyApp {
                 if let Some(ref dev) = self.selected_partition.clone() {
                     if let Some(part) = self.find_partition(dev) {
                         if part.status == ironkey_drives::PartitionStatus::Encrypted {
-                            self.modal = Some(Modal::Passphrase {
-                                device: dev.clone(),
-                                passphrase: String::new(),
-                            });
+                            if !self.disk_busy {
+                                self.modal = Some(Modal::Passphrase {
+                                    device: dev.clone(),
+                                    passphrase: String::new(),
+                                    writable: false,
+                                    error: String::new(),
+                                });
+                            }
                             return Task::none();
                         }
                     }
@@ -676,6 +691,46 @@ impl IronKeyApp {
                 Task::none()
             }
 
+            Message::ModalWritableToggled(on) => {
+                if let Some(Modal::Passphrase {
+                    ref mut writable, ..
+                }) = self.modal
+                {
+                    *writable = on;
+                }
+                Task::none()
+            }
+
+            Message::UnlockFinished {
+                device,
+                writable,
+                result,
+            } => {
+                self.disk_busy = false;
+                match result {
+                    Ok(ironkey_mount::Unlocked::Mounted(h)) => {
+                        self.disk_status = format!("Unlocked /dev/{device}");
+                        self.recovery_mount = h.mount_point.display().to_string();
+                        self.update(Message::NavigateTo(h.mount_point))
+                    }
+                    Ok(ironkey_mount::Unlocked::Lvm) => {
+                        self.disk_status =
+                            format!("Unlocked /dev/{device}. Its LVM volumes are now in the list.");
+                        Task::none()
+                    }
+                    Err(error) => {
+                        self.disk_status = format!("Error: /dev/{device} was not unlocked");
+                        self.modal = Some(Modal::Passphrase {
+                            device,
+                            passphrase: String::new(),
+                            writable,
+                            error,
+                        });
+                        Task::none()
+                    }
+                }
+            }
+
             Message::ModalFsTypeChanged(fs) => {
                 if let Some(Modal::Format {
                     ref mut fs_type, ..
@@ -868,22 +923,34 @@ impl IronKeyApp {
                             }
                             return self.run_password_reset(action);
                         }
-                        Modal::Passphrase { device, passphrase } => {
-                            let device_path = std::path::PathBuf::from(format!("/dev/{}", device));
-                            match ironkey_mount::mount(
-                                &device_path,
-                                ironkey_mount::FsType::Luks,
-                                ironkey_mount::MountOptions {
-                                    passphrase: Some(passphrase),
-                                    ..Default::default()
+                        Modal::Passphrase {
+                            device,
+                            passphrase,
+                            writable,
+                            ..
+                        } => {
+                            self.disk_busy = true;
+                            self.disk_status = format!("Unlocking /dev/{device}…");
+                            // Checking the key takes seconds by design.
+                            return Task::perform(
+                                async move {
+                                    let result = ironkey_mount::unlock(
+                                        &std::path::Path::new("/dev").join(&device),
+                                        &passphrase,
+                                        &ironkey_mount::MountOptions {
+                                            read_only: !writable,
+                                            ..Default::default()
+                                        },
+                                    )
+                                    .map_err(|e| format!("{e:#}"));
+                                    (device, result)
                                 },
-                            ) {
-                                Ok(h) => {
-                                    self.recovery_mount = h.mount_point.display().to_string();
-                                    return self.update(Message::NavigateTo(h.mount_point));
-                                }
-                                Err(e) => self.recovery_status = format!("Unlock failed: {}", e),
-                            }
+                                move |(device, result)| Message::UnlockFinished {
+                                    device,
+                                    writable,
+                                    result,
+                                },
+                            );
                         }
                         Modal::DeleteFile { path, .. } => {
                             self.browser_error.clear();
@@ -1706,9 +1773,12 @@ impl IronKeyApp {
                 confirm_text,
                 fs_type,
             } => crate::modals::format::view(device, confirm_text, fs_type),
-            Modal::Passphrase { device, passphrase } => {
-                crate::modals::passphrase::view(device, passphrase)
-            }
+            Modal::Passphrase {
+                device,
+                passphrase,
+                writable,
+                error,
+            } => crate::modals::passphrase::view(device, passphrase, *writable, error),
             Modal::DeleteFile { message, .. } => crate::modals::confirm::view("DELETE", message),
             Modal::Confirm { title, message } => crate::modals::confirm::view(title, message),
             Modal::Progress {
@@ -2211,7 +2281,8 @@ fn with_writable_mount<T>(
     set_mode("rw").map_err(|e| {
         anyhow::anyhow!(
             "could not make {} writable ({e}). If Windows was hibernated or \
-             shut down with Fast Startup, boot Windows and shut it down fully first.",
+             shut down with Fast Startup, boot Windows and shut it down fully first. An \
+             encrypted volume has to be unlocked with \"Allow changes\".",
             target
         )
     })?;

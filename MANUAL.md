@@ -262,8 +262,7 @@ total size, and a health dot. Click a drive to expand it and reveal:
 Partition rows show the device name, label (if any), filesystem, size, and mount point.
 Click a partition to **select** it — the status bar and action buttons then apply to it.
 
-Enumeration reads filesystem/mount info from `/proc/mounts`, and the label/UUID from
-`/dev/disk/by-label` and `/dev/disk/by-uuid`.
+Mounts come from `/proc/mounts`; the filesystem type, label and UUID come from udev.
 
 ### Actions (status-bar buttons)
 
@@ -342,41 +341,35 @@ btrfs, XFS, HFS+, ISO 9660, F2FS, LUKS, BitLocker, and APFS.
 
 Mount points default to `/mnt/ironkey/<device-name>`.
 
-### LUKS (LUKS1 / LUKS2)
+### Encrypted volumes (LUKS1, LUKS2, BitLocker)
 
-> **Known issue ([#12](https://github.com/0xnullsect0r/IronKey/issues/12)):** the Drives panel
-> doesn't recognise encrypted volumes yet, so **MOUNT** doesn't ask for a passphrase.
+Encrypted volumes are marked as such in the Drives panel. Select one and press **MOUNT**:
 
-When you press **MOUNT** on a partition detected as `crypto_LUKS` (shown with the 🔵
-Encrypted icon), a **passphrase modal** opens. Enter the passphrase and confirm:
+1. Enter the volume's own key: the **passphrase** for LUKS, or for BitLocker the **password** or
+   the **48-digit recovery key** (with or without the dashes).
+2. Leave **Allow changes** off to unlock it read-only. A password reset needs it on.
+3. Press **UNLOCK**. This can take a few seconds. The volume is mounted at
+   `/mnt/ironkey/<name>` and opens in the file browser, ready for EXTRACT ALL.
 
-1. `cryptsetup open --type luks /dev/<dev> ironkey_<dev>` unlocks the container into
-   `/dev/mapper/ironkey_<dev>` (the passphrase is piped to `cryptsetup` on stdin).
-2. The unlocked mapper device's filesystem is detected and mounted via the generic
-   kernel mount path.
+**UNMOUNT** also locks it again. IronKey can't open a volume without its key.
 
-From the terminal you also have `luks-open`, `luks-close`, `luks-status`, and
-`luks-format` aliases, plus the `ik-mount` helper which prompts for the passphrase.
+- **Encrypted Linux installs** usually hold an LVM group instead of a filesystem. After
+  unlocking, its volumes appear in the list as drives of their own: select one and press
+  **MOUNT**. The encrypted volume then stays unlocked until you shut down, or until you run
+  `vgchange -an <vg>` and `cryptsetup close ironkey_<name>` in the Terminal.
+- **Windows PCs that never ask for a BitLocker password** keep the key in the PC's TPM chip. Use
+  the recovery key: it is usually saved in the owner's Microsoft account, at
+  <https://account.microsoft.com/devices/recoverykey>.
+
+IronKey uses `cryptsetup` for both formats and hands it the key on stdin, so the key doesn't
+appear in the process list or in any log. BitLocker startup-key files (`.BEK`) work from the
+Terminal: `cryptsetup open --type bitlk --readonly --key-file <file.BEK> /dev/<dev> <name>`.
 
 ### NTFS
 
 NTFS mounts try the in-kernel **`ntfs3`** driver first (read-write, fast) with
 `nls=utf8`, and fall back to the **`ntfs-3g`** FUSE driver if `ntfs3` fails. Pass a
 read-only option from the terminal if you need write protection.
-
-### BitLocker
-
-BitLocker volumes (detected by the `-FVE-FS-` signature) are mounted via
-**`dislocker-fuse`**:
-
-1. `dislocker-fuse` decrypts to a staging directory, exposing a virtual
-   `dislocker-file`.
-2. That virtual disk image is then loop-mounted at your mount point.
-
-Supply a **passphrase** (`-u`) or a **recovery key file** (`-r`). The GUI passphrase
-modal provides the passphrase; for a recovery key, use the terminal
-(`dislocker-fuse -r <keyfile> <dev> -- <staging>`) or the `ik-mount` helper / `bl-mount`
-alias.
 
 ### APFS (macOS)
 
@@ -756,7 +749,7 @@ The volume (for CLONE, the destination) is mounted, or another disk operation is
 running. Press **UNMOUNT** first. The status bar gives the reason.
 
 The stick IronKey is running from is always refused, and so is a disk that belongs to an
-active LVM or RAID volume. If you really want to
+active LVM or RAID volume, or an unlocked encrypted volume. If you really want to
 erase it, deactivate the volume in the Terminal first: `vgchange -an <vg>` for LVM, or
 `mdadm --stop /dev/md<N>` for RAID.
 
@@ -774,7 +767,7 @@ The authoritative list is `os/tools-manifest.toml`. Categories shipped on the im
 | **Filesystems** | `e2fsprogs`, `dosfstools`, `exfatprogs`, `ntfs-3g`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`, and the `mkfs.*`/`fsck.*` family |
 | **Imaging / cloning** | `ddrescue` (gddrescue), `dcfldd`, `dc3dd`, `partclone`, `rsync`, `pv`, `safecopy` |
 | **Diagnostics** | `smartmontools` (`smartctl`), `nvme-cli`, `hdparm`, `sdparm`, `lsscsi`, `lshw`, `hwinfo`, `sysstat` (`iostat`), `iotop`, `disktype`, `file` |
-| **Encryption** | `cryptsetup` (LUKS), `dislocker` (BitLocker), `hashdeep`, `gnupg`, `age` |
+| **Encryption** | `cryptsetup` (LUKS, BitLocker), `dislocker`, `hashdeep`, `gnupg`, `age` |
 | **Forensics / recovery** | `testdisk`, `photorec`, `foremost`, `scalpel`, `sleuthkit`, `extundelete`, `ext4magic`, `binwalk`, `hexedit`, `chntpw` |
 | **Mounting** | `fuse3`, `bindfs`, `ntfs-3g` |
 | **Boot / rescue** | `grub` (pc + efi), `efibootmgr`, `syslinux`, `os-prober`, `kexec-tools` |

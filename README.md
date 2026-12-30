@@ -36,10 +36,10 @@ It mounts Windows and Linux volumes, including LVM and software RAID, reads SMAR
 | **Password reset** | Clear Windows local-account passwords with `chntpw` (operating on the mounted SAM/SYSTEM registry hives); reset Linux passwords via `chroot` + `chpasswd` or by editing `/etc/shadow`. |
 | **File recovery & carving** | Error-tolerant imaging with `ddrescue` and signature carving with `photorec`, `foremost`, and `testdisk`; plus extract-all to copy every file off a mounted volume to a destination directory. |
 | **Boot an installed OS** | Detect host-installed operating systems with `os-prober`, `kexec` into a detected Linux install, or chainload Windows / other bootloaders from the GRUB rescue submenu. |
-| **LUKS 1/2** | Unlock and mount LUKS-encrypted volumes with passphrase. Known issue: not working from the Drives panel yet ([#12](https://github.com/0xnullsect0r/IronKey/issues/12)). |
+| **LUKS 1/2** | Unlock with the volume's passphrase and mount, read-only unless you allow changes. Works for LVM inside LUKS, the usual encrypted Linux install. |
 | **NTFS** | Mounted read-only like every volume; written only for a password reset, via `ntfs-3g`. |
 | **APFS** | Read APFS volumes (macOS drives) via `apfs-fuse`. *(Not packaged in Debian bookworm — see the Pre-installed Tools notes; add it to the image yourself for APFS support.)* |
-| **BitLocker** | Mount BitLocker volumes via `dislocker`. Not tested yet; probably affected by [#12](https://github.com/0xnullsect0r/IronKey/issues/12). |
+| **BitLocker** | Unlock with the password or the 48-digit recovery key and mount, read-only unless you allow changes. |
 | **SMART** | Per-drive SMART attribute table, health status, reallocated sectors, temperature. |
 | **Forensics tools** | `ddrescue`, `dcfldd`, `dc3dd`, `testdisk`, `photorec`, `foremost`, `scalpel`, `safecopy`, `extundelete`, `ext4magic`, `sleuthkit`, `binwalk`, and more — all pre-installed. |
 | **Rust-native CLI** | `bat`, `fd`, `rg`, `hexyl`, `sd`, `age` from Debian, plus `eza`, `starship`, `btm`, `dust`, `procs`, `ouch`, `xcp` fetched from upstream at build time — modern replacements for standard tools. |
@@ -234,7 +234,7 @@ The full list is in [`os/tools-manifest.toml`](os/tools-manifest.toml). Highligh
 | **Partitioning** | `fdisk`, `sfdisk`, `cfdisk` (util-linux), `gdisk`/`sgdisk`/`cgdisk`, `parted`, `gparted` |
 | **Filesystems** | `mkfs.*`/`fsck.*` for ext2/3/4, FAT, exFAT, NTFS, btrfs, XFS, F2FS via `e2fsprogs`, `dosfstools`, `exfatprogs`, `ntfs-3g`, `btrfs-progs`, `xfsprogs`, `f2fs-tools` |
 | **Imaging** | `partclone`, `rsync`, `pv`, `dd` |
-| **Mounting & encryption** | `cryptsetup` (LUKS), `dislocker` (BitLocker), `fuse3`, `bindfs`, `gnupg` |
+| **Mounting & encryption** | `cryptsetup` (LUKS, BitLocker), `dislocker`, `fuse3`, `bindfs`, `gnupg` |
 | **Diagnostics** | `smartctl`, `nvme`, `hdparm`, `sdparm`, `lsscsi`, `lshw`, `hwinfo`, `disktype`, `badblocks`, `iostat`, `iotop` |
 | **Editors** | `nano`, `vim`, `micro` |
 | **System** | `htop`, `lsof`, `fuser`, `strace`, `lspci`, `lsusb`, `jq`, `awk` |

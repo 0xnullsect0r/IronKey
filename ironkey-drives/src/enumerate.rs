@@ -37,7 +37,9 @@ pub struct PartitionInfo {
     pub device_path: PathBuf,
     /// Partition size in bytes
     pub size_bytes: u64,
-    /// Filesystem type as reported by `/proc/mounts` or blkid heuristics
+    /// Filesystem type, from `/proc/mounts` if mounted and otherwise from udev.
+    /// An encrypted volume is `LUKS` or `BitLocker`, with the type of the
+    /// filesystem inside once it is unlocked and mounted: `LUKS (ext4)`.
     pub filesystem: Option<String>,
     /// Filesystem label (from `/dev/disk/by-label/`)
     pub label: Option<String>,
@@ -257,20 +259,22 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
     let start_sector: Option<u64> =
         read_sys_str(&sys_path.join("start")).and_then(|s| s.parse().ok());
 
-    let (filesystem, mount_point) = get_mount_info(device_path);
+    let (filesystem, mount_point) = volume_type_and_mount(
+        udev_property(sys_path, "ID_FS_TYPE"),
+        get_mount_info(device_path),
+        || get_mount_info(Path::new(&format!("/dev/mapper/ironkey_{name}"))),
+    );
     let uuid = fs_uuid(sys_path, device_path);
     let label = udev_property(sys_path, "ID_FS_LABEL_ENC")
         .or_else(|| lookup_symlink_dir("/dev/disk/by-label", device_path));
 
     let status = if let Some(ref mp) = mount_point {
         PartitionStatus::Mounted(mp.clone())
-    } else if filesystem.as_deref() == Some("crypto_LUKS")
-        || filesystem.as_deref() == Some("BitLocker")
-    {
+    } else if matches!(filesystem.as_deref(), Some("LUKS" | "BitLocker")) {
         PartitionStatus::Encrypted
     } else if filesystem.is_none() && uuid.is_none() {
-        // The type is only known once mounted, but a UUID means there is a
-        // filesystem. Never call such a volume unformatted.
+        // A UUID means there is a filesystem, even of an unknown type. Never
+        // call such a volume unformatted.
         PartitionStatus::Unformatted
     } else {
         PartitionStatus::Unmounted
@@ -290,6 +294,26 @@ fn read_partition_info(name: &str, sys_path: &Path, device_path: &Path) -> Resul
         start_sector,
         end_sector,
     })
+}
+
+/// Combine udev's type of a volume with what is mounted from it.
+///
+/// An encrypted volume isn't mounted itself: `unlocked` looks up the mount of its
+/// unlocked contents.
+fn volume_type_and_mount(
+    udev_type: Option<String>,
+    mounted: (Option<String>, Option<PathBuf>),
+    unlocked: impl FnOnce() -> (Option<String>, Option<PathBuf>),
+) -> (Option<String>, Option<PathBuf>) {
+    let encryption = match udev_type.as_deref() {
+        Some("crypto_LUKS") => "LUKS",
+        Some("BitLocker") => "BitLocker",
+        _ => return (mounted.0.or(udev_type), mounted.1),
+    };
+    match unlocked() {
+        (Some(inner), mount_point) => (Some(format!("{encryption} ({inner})")), mount_point),
+        _ => (Some(encryption.to_string()), None),
+    }
 }
 
 /// Parse `/proc/mounts` to find the filesystem type and mount point for `device_path`.
@@ -443,6 +467,34 @@ mod tests {
         assert_eq!(parse_sys_flag("0"), Some(false));
         assert_eq!(parse_sys_flag("1"), Some(true));
         assert_eq!(parse_sys_flag(""), None);
+    }
+
+    #[test]
+    fn volume_types() {
+        let some = |s: &str| Some(s.to_string());
+        let at = |fs: &str| (some(fs), Some(PathBuf::from("/mnt/ironkey/sda2")));
+        let none = || (None, None);
+
+        assert_eq!(
+            volume_type_and_mount(some("ext4"), (None, None), none),
+            (some("ext4"), None)
+        );
+        assert_eq!(
+            volume_type_and_mount(some("ntfs"), at("fuseblk"), none),
+            at("fuseblk")
+        );
+        assert_eq!(
+            volume_type_and_mount(some("crypto_LUKS"), (None, None), none),
+            (some("LUKS"), None)
+        );
+        assert_eq!(
+            volume_type_and_mount(some("crypto_LUKS"), (None, None), || at("ext4")),
+            at("LUKS (ext4)")
+        );
+        assert_eq!(
+            volume_type_and_mount(some("BitLocker"), (None, None), none),
+            (some("BitLocker"), None)
+        );
     }
 
     #[test]

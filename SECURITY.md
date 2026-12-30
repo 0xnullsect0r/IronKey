@@ -13,8 +13,8 @@ IronKey includes, among other things:
 - Drive imaging, cloning, and secure-wipe tooling.
 - File carving and deleted-file recovery (`photorec`, `foremost`, `testdisk`,
   `scalpel`, `sleuthkit`, and related utilities).
-- Unlocking and mounting of encrypted volumes — LUKS 1/2 (`cryptsetup`),
-  BitLocker (`dislocker`), and APFS/NTFS volumes.
+- Unlocking and mounting of encrypted volumes — LUKS 1/2 and
+  BitLocker (`cryptsetup`), and APFS/NTFS volumes.
 - Local-account password clearing/reset for Windows (`chntpw`) and Linux
   (`chroot` + `chpasswd` / `/etc/shadow`).
 

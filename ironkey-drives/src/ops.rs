@@ -207,7 +207,7 @@ fn backing_disks(class: &Path, name: &str) -> Vec<String> {
 }
 
 /// Refuse if `path` is in use: mounted, holding a mounted partition, or part of
-/// an active LVM or RAID volume. Every destructive operation goes through this.
+/// an active LVM, RAID or unlocked encrypted volume. Every destructive operation goes through this.
 pub fn ensure_not_in_use(path: &Path) -> Result<()> {
     let dev = path.to_string_lossy();
     if is_own_stick(path) {
@@ -236,8 +236,8 @@ pub fn ensure_not_in_use(path: &Path) -> Result<()> {
         if let Err(e) = opened {
             if e.raw_os_error() == Some(Errno::EBUSY as i32) {
                 anyhow::bail!(
-                    "{} is in use: a partition on it is mounted, or it belongs to an active \
-                     LVM or RAID volume",
+                    "{} is in use: a partition on it is mounted, or it is unlocked or belongs \
+                     to an active LVM or RAID volume",
                     path.display()
                 );
             }

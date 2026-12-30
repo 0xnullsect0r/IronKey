@@ -1,17 +1,17 @@
 //! ironkey-mount — Unified filesystem mount abstraction.
 //!
 //! Wraps kernel native mounts (ext4, btrfs, xfs, vfat, exfat, ntfs3, hfsplus)
-//! and FUSE-based userspace drivers (APFS, LUKS, BitLocker) behind a single
-//! `mount()` / `unmount()` API.
+//! and userspace drivers (APFS, NTFS) behind a single `mount()` / `unmount()` API.
+//! Encrypted volumes (LUKS, BitLocker) are opened with [`unlock`] instead.
 
 pub mod apfs;
-pub mod bitlocker;
 pub mod detect;
+pub mod encrypted;
 pub mod generic;
-pub mod luks;
 pub mod ntfs;
 
 pub use detect::{detect_filesystem, FsType};
+pub use encrypted::{unlock, Unlocked};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -29,32 +29,12 @@ use std::path::{Path, PathBuf};
 /// read-only unless the caller *explicitly* opts into read-write by setting
 /// `read_only: false`. This fails safe: `MountOptions::default()` will never
 /// mutate evidence.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MountOptions {
     /// Mount read-only. Defaults to `true` (see type-level docs).
     pub read_only: bool,
     /// Mount point override; if `None`, uses `/mnt/ironkey/<label|devname>`
     pub mount_point: Option<PathBuf>,
-    /// Passphrase for encrypted volumes (LUKS / BitLocker)
-    pub passphrase: Option<String>,
-    /// Recovery key path for BitLocker
-    pub recovery_key_path: Option<PathBuf>,
-}
-
-// Manual `Debug` that never prints the passphrase, so it cannot leak into logs
-// or error chains via `{:?}`.
-impl std::fmt::Debug for MountOptions {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MountOptions")
-            .field("read_only", &self.read_only)
-            .field("mount_point", &self.mount_point)
-            .field(
-                "passphrase",
-                &self.passphrase.as_ref().map(|_| "<redacted>"),
-            )
-            .field("recovery_key_path", &self.recovery_key_path)
-            .finish()
-    }
 }
 
 impl Default for MountOptions {
@@ -64,8 +44,6 @@ impl Default for MountOptions {
             // unless the caller deliberately asks for it.
             read_only: true,
             mount_point: None,
-            passphrase: None,
-            recovery_key_path: None,
         }
     }
 }
@@ -108,19 +86,25 @@ pub fn mount(device: &Path, fs_type: FsType, opts: MountOptions) -> Result<Mount
     // Ensure mount point directory exists
     std::fs::create_dir_all(&mount_point)?;
 
-    match effective_fs_type {
-        FsType::Luks => luks::mount_luks(device, &mount_point, &opts)?,
-        FsType::BitLocker => bitlocker::mount_bitlocker(device, &mount_point, &opts)?,
-        FsType::Apfs => apfs::mount_apfs(device, &mount_point, &opts)?,
-        FsType::Ntfs => ntfs::mount_ntfs(device, &mount_point, &opts)?,
-        _ => generic::mount_generic(device, &effective_fs_type, &mount_point, &opts)?,
-    }
+    mount_fs(device, effective_fs_type, &mount_point, &opts)?;
 
     Ok(MountHandle {
         device: device.to_path_buf(),
         mount_point,
         fs_type: effective_fs_type,
     })
+}
+
+/// Mount `device` with the driver for `fs_type`.
+fn mount_fs(device: &Path, fs_type: FsType, mount_point: &Path, opts: &MountOptions) -> Result<()> {
+    match fs_type {
+        FsType::Luks | FsType::BitLocker => {
+            anyhow::bail!("{} is encrypted; unlock it first", device.display())
+        }
+        FsType::Apfs => apfs::mount_apfs(device, mount_point, opts),
+        FsType::Ntfs => ntfs::mount_ntfs(device, mount_point, opts),
+        _ => generic::mount_generic(device, &fs_type, mount_point, opts),
+    }
 }
 
 /// Derive the effective mount point for `device`.
@@ -137,14 +121,19 @@ fn derive_mount_point(device: &Path, opts: &MountOptions) -> PathBuf {
     })
 }
 
-/// Unmount the filesystem at `mount_point`.
+/// Unmount the filesystem at `mount_point`. An encrypted volume opened with
+/// [`unlock`] is locked again.
 pub fn unmount(mount_point: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         use nix::mount::umount2;
         use nix::mount::MntFlags;
+        let source = mount_source(mount_point);
         umount2(mount_point, MntFlags::MNT_DETACH)
             .map_err(|e| anyhow::anyhow!("umount2 failed: {}", e))?;
+        if let Some(source) = source.filter(|s| encrypted::is_unlocked_volume(s)) {
+            encrypted::close(&source)?;
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -152,6 +141,17 @@ pub fn unmount(mount_point: &Path) -> Result<()> {
         anyhow::bail!("unmount is only supported on Linux");
     }
     Ok(())
+}
+
+/// The device mounted at `mount_point`.
+#[cfg(target_os = "linux")]
+fn mount_source(mount_point: &Path) -> Option<PathBuf> {
+    let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
+    mounts.lines().rev().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let source = fields.next()?;
+        (Path::new(fields.next()?) == mount_point).then(|| source.into())
+    })
 }
 
 #[cfg(test)]
@@ -162,20 +162,6 @@ mod tests {
     fn default_is_read_only() {
         // Forensic soundness: the default must never be writable.
         assert!(MountOptions::default().read_only);
-    }
-
-    #[test]
-    fn debug_redacts_passphrase() {
-        let opts = MountOptions {
-            passphrase: Some("hunter2".to_string()),
-            ..Default::default()
-        };
-        let rendered = format!("{:?}", opts);
-        assert!(
-            !rendered.contains("hunter2"),
-            "passphrase leaked: {rendered}"
-        );
-        assert!(rendered.contains("<redacted>"));
     }
 
     #[test]
