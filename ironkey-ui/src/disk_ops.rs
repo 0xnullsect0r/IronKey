@@ -208,6 +208,24 @@ pub fn run_clone(
     }
 
     let mapfile = ddrescue_mapfile(source_dev, target);
+    match target {
+        // The map is named after the devices, not the disks. Left over from an
+        // earlier clone, it would make ddrescue consider this one finished and
+        // copy nothing.
+        CloneTarget::Device(_) => match std::fs::remove_file(&mapfile) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                anyhow::bail!("Could not remove the old {}: {e}", mapfile.display())
+            }
+            _ => {}
+        },
+        CloneTarget::Image(_) => {
+            for p in [dest, mapfile.as_path()] {
+                if p.exists() {
+                    anyhow::bail!("{} already exists; choose another name", p.display());
+                }
+            }
+        }
+    }
     let args = ironkey_recovery::recover::build_ddrescue_args(&source, dest, &mapfile);
     let spawned = Command::new("ddrescue")
         .args(&args)
@@ -262,6 +280,15 @@ pub fn run_clone(
     let stderr_text = err_reader.join().unwrap_or_default();
     if !status.success() {
         anyhow::bail!("ddrescue exited with {}: {}", status, stderr_text.trim());
+    }
+    let unread = ironkey_recovery::recover::unread_bytes(&mapfile);
+    if unread > 0 {
+        anyhow::bail!(
+            "{unread} bytes of {} could not be read; the rest was cloned to {} (mapfile {})",
+            source.display(),
+            dest.display(),
+            mapfile.display()
+        );
     }
     Ok(format!(
         "Cloned {} -> {} with ddrescue (mapfile {})",

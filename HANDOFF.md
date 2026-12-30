@@ -1,6 +1,6 @@
 # IronKey: handoff
 
-Last updated 2026-12-29. Current release: **v1.1.20**.
+Last updated 2026-12-29. Current release: **v1.1.21**.
 
 ## What it is
 
@@ -60,12 +60,12 @@ All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
 
 | Area | Result | Last run |
 |---|---|---|
-| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | @BOOT@ |
+| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | v1.1.19, USB v1.1.20 |
 | Secure Boot on (Microsoft keys) | GUI; startup menu starts an installed Debian | v1.1.19 |
 | Start an installed Linux from the GUI (kexec) | Debian login; also with root on LVM and separate `/boot` | v1.1.19, LVM v1.1.16 |
-| EXTRACT ALL | Checksums verify, source unchanged; carries on past unreadable files | @EXTRACT@ |
+| EXTRACT ALL | Checksums verify, source unchanged; carries on past unreadable files | v1.1.20 |
 | Undelete and carving: tsk_recover, PhotoRec, Foremost, DDRescue, TestDisk | Files recovered identical, also from a disk with a destroyed partition table | v1.1.15 |
-| FORMAT (6 filesystems), WIPE, CLONE, NEW TABLE | Correct; refused on disks in use by a mount, LVM or RAID, and on the own stick | v1.1.14 to @OWN@ |
+| FORMAT (6 filesystems), WIPE, CLONE, NEW TABLE | Correct; refused on disks in use by a mount, LVM or RAID, and on the own stick | v1.1.14 to v1.1.20 |
 | File browser: every button, search, viewers | Correct; never overwrites; errors shown | v1.1.17 |
 | LVM and RAID1 volumes | Listed, mounted read-only | v1.1.19 |
 | SMART | SATA yes; NVMe shows "not available" | v1.1.17 |
@@ -73,7 +73,7 @@ All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
 | Windows password reset | Works on real SAM hives on NTFS, not tried on a real install | v1.1.9 |
 | Starting an installed Windows | Not tested, no Windows available. Same mechanism as the Linux entries | never |
 | Encrypted volumes | **Fails**, issue #12 | v1.1.13 |
-| Build from source, `write-usb.sh` | @SRC@ | 2026-12-29 |
+| Build from source, `write-usb.sh` | Clean clone builds an ISO whose GUI starts (v1.1.20 code); flashing matches the ISO byte for byte; system disk, partitions and bad checksums refused | 2026-12-29 |
 
 ## Known limits
 
@@ -108,3 +108,4 @@ On the Grace worker VM (`ssh aetheris@10.83.6.42`, nested KVM). AriPC may pause 
 - **ntfs-3g ignores `remount,rw`:** unmount and mount again (`with_writable_mount`).
 - **chntpw exits 2 on success:** judge by its output.
 - **Every destructive operation goes through `ironkey_drives::ops::ensure_not_in_use`.**
+- **ddrescue trusts its mapfile:** never pass one left over from another disk; it skips what the map marks as done.

@@ -5,6 +5,19 @@ All notable changes to IronKey are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.21] - 2026-12-29
+
+### Fixed
+
+- **CLONE could copy nothing and report success.** ddrescue's progress file is named after
+  the devices, and an old one was reused: cloning to a second disk that got the same name
+  was treated as already done. DDRESCUE IMAGE had the same problem in its destination
+  folder. Every run now starts fresh; a second image is named `sdb-2.img`.
+- DDRESCUE and CLONE say how much of the disk could not be read. They only said "finished".
+- DDRESCUE also works through the bad areas, after the healthy ones are safe, and no longer
+  reads a failing disk a second time just to compare checksums.
+- CLONE to an image file refuses to overwrite an existing one.
+
 ## [1.1.20] - 2026-12-29
 
 ### Fixed
@@ -412,6 +425,7 @@ Initial release.
 - `write-usb.sh` for flashing the image to a USB device.
 - GitHub Pages documentation site and a release CI workflow.
 
+[1.1.21]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.21
 [1.1.20]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.20
 [1.1.19]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.19
 [1.1.18]: https://github.com/0xnullsect0r/IronKey/releases/tag/v1.1.18

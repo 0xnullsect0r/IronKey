@@ -1319,7 +1319,20 @@ impl IronKeyApp {
                     });
                     return Task::perform(
                         async move {
-                            match ironkey_recovery::run_carve(tool, &source, &dest, 0, |_| {}) {
+                            match ironkey_recovery::recover::run_carve_verified(
+                                tool,
+                                &source,
+                                &dest,
+                                0,
+                                true,
+                                |_| {},
+                            ) {
+                                Ok(r) if r.unread_bytes > 0 => format!(
+                                    "Error: {} bytes of the disk could not be read. \
+                                     The rest is in {}",
+                                    r.unread_bytes,
+                                    r.image.unwrap_or(dest).display()
+                                ),
                                 Ok(_) => format!(
                                     "{} finished. Results are in {}",
                                     tool.display_name(),

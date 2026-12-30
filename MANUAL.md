@@ -293,7 +293,8 @@ Copies the selected partition to a **block device** (e.g. `/dev/sdc1`) or an **i
 file** (e.g. `/mnt/evidence/image.img`). Enter the destination and type **`CONFIRM`**.
 It uses `ddrescue`, which copes with failing media, and falls back to a plain block copy
 if `ddrescue` is missing. The mapfile is saved next to an image, or under `/tmp` for a
-device. A mounted destination is refused.
+device. A mounted destination or an existing image file is refused. If part of the source
+can't be read, the rest is still copied and the status bar says how many bytes are missing.
 
 > **Warning:** A destination device is completely overwritten. Check its name first.
 

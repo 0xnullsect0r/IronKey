@@ -84,19 +84,23 @@ pub struct CarveReport {
     pub hashes_path: Option<PathBuf>,
     /// `true` if both source and image were hashed and agree.
     pub verified: bool,
+    /// Bytes of the source ddrescue could not read. They are zeros in the image.
+    pub unread_bytes: u64,
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Argument builders (pure)
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Build ddrescue args: image `source` into `dest`, recording a mapfile so the
-/// run can be resumed. `-f` forces output, `-n` skips the slow scraping phase on
-/// the first pass.
+/// Build ddrescue args: copy `source` to `dest`, recording progress in `mapfile`.
+/// ddrescue copies the healthy areas first and only then works through the bad
+/// ones sector by sector. `-f` allows writing to a device.
+///
+/// Callers must not pass a mapfile left over from another disk: ddrescue trusts
+/// it and skips whatever it marks as done.
 pub fn build_ddrescue_args(source: &Path, dest: &Path, mapfile: &Path) -> Vec<String> {
     vec![
         "-f".to_string(),
-        "-n".to_string(),
         source.to_string_lossy().into_owned(),
         dest.to_string_lossy().into_owned(),
         mapfile.to_string_lossy().into_owned(),
@@ -148,8 +152,7 @@ pub fn build_testdisk_args(source: &Path) -> Vec<String> {
 ///   image is `dest/<source-name>.img` (e.g. `/out/sdb1.img`).
 /// * Otherwise `dest` is taken as the image file path itself.
 ///
-/// The mapfile is always `<image>.map`, so re-running the same acquisition
-/// resumes instead of starting over.
+/// The mapfile is always `<image>.map`.
 pub fn resolve_ddrescue_paths(source: &Path, dest: &Path) -> (PathBuf, PathBuf) {
     let dest_str = dest.to_string_lossy();
     let is_dir = dest.is_dir() || dest_str.ends_with('/') || dest_str.ends_with('\\');
@@ -166,6 +169,45 @@ pub fn resolve_ddrescue_paths(source: &Path, dest: &Path) -> (PathBuf, PathBuf) 
     let mut map = image.clone().into_os_string();
     map.push(".map");
     (image, PathBuf::from(map))
+}
+
+/// `image`, or `<stem>-2.<ext>`, `-3`… if it or its mapfile exists. Two disks can
+/// get the same device name, and resuming from the first one's mapfile would
+/// leave the second one's image wrong without any error.
+fn free_image_path(image: &Path) -> PathBuf {
+    let taken = |p: &Path| p.exists() || resolve_ddrescue_paths(p, p).1.exists();
+    if !taken(image) {
+        return image.to_path_buf();
+    }
+    let stem = image.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = image
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (2..)
+        .map(|n| image.with_file_name(format!("{stem}-{n}{ext}")))
+        .find(|p| !taken(p))
+        .expect("an unused number")
+}
+
+/// Bytes a ddrescue mapfile doesn't mark as rescued (`+`). 0 if it is unreadable.
+pub fn unread_bytes(mapfile: &Path) -> u64 {
+    std::fs::read_to_string(mapfile)
+        .map(|text| parse_unread_bytes(&text))
+        .unwrap_or(0)
+}
+
+/// Mapfile layout: `#` comments, one status line, then `position size status`.
+fn parse_unread_bytes(map: &str) -> u64 {
+    map.lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .skip(1)
+        .filter_map(|l| {
+            let mut it = l.split_whitespace().skip(1);
+            let size = it.next()?.strip_prefix("0x")?;
+            (it.next()? != "+").then(|| u64::from_str_radix(size, 16).ok())?
+        })
+        .sum()
 }
 
 /// Path of the human-readable hash report written next to an image:
@@ -342,6 +384,13 @@ where
         std::fs::create_dir_all(&parent)
             .with_context(|| format!("Creating destination {}", parent.display()))?;
     }
+    let free_image;
+    let dest = if tool == CarveTool::Ddrescue {
+        free_image = free_image_path(&resolve_ddrescue_paths(source, dest).0);
+        &free_image
+    } else {
+        dest
+    };
 
     let args = build_args(tool, source, dest);
     log::info!("Running {} {:?}", tool.binary(), args);
@@ -408,7 +457,8 @@ where
 
     let mut report = CarveReport::default();
     if tool == CarveTool::Ddrescue {
-        let (image, _map) = resolve_ddrescue_paths(source, dest);
+        let (image, map) = resolve_ddrescue_paths(source, dest);
+        report.unread_bytes = unread_bytes(&map);
         on_progress(RecoverProgress {
             fraction: 1.0,
             bytes_done: source_size_bytes,
@@ -416,7 +466,13 @@ where
             message: format!("Hashing image {}", image.display()),
         });
         let image_hashes = hash_file(&image)?;
-        if hash_source {
+        if report.unread_bytes > 0 {
+            // It can't match, and a failing drive shouldn't be read again.
+            report.source_hash_note = Some(format!(
+                "{} bytes of the source could not be read",
+                report.unread_bytes
+            ));
+        } else if hash_source {
             on_progress(RecoverProgress {
                 fraction: 1.0,
                 bytes_done: source_size_bytes,
@@ -465,6 +521,7 @@ where
             "source_hash_note": report.source_hash_note,
             "hashes_report": report.hashes_path.as_ref().map(|p| p.display().to_string()),
             "verified": report.verified,
+            "unread_bytes": report.unread_bytes,
         }),
     );
     Ok(report)
@@ -546,11 +603,32 @@ mod tests {
             &PathBuf::from("/out/img.dd"),
             &PathBuf::from("/out/img.map"),
         );
-        assert_eq!(args[0], "-f");
-        assert_eq!(args[1], "-n");
-        assert_eq!(args[2], "/dev/sdb");
-        assert_eq!(args[3], "/out/img.dd");
-        assert_eq!(args[4], "/out/img.map");
+        assert_eq!(args, ["-f", "/dev/sdb", "/out/img.dd", "/out/img.map"]);
+    }
+
+    #[test]
+    fn a_new_image_never_reuses_an_old_mapfile() {
+        let dir = std::env::temp_dir().join(format!("ik-free-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = dir.join("sdb.img");
+        assert_eq!(free_image_path(&image), image);
+        // The map alone is enough: it is what makes ddrescue skip data.
+        std::fs::write(dir.join("sdb.img.map"), "old").unwrap();
+        assert_eq!(free_image_path(&image), dir.join("sdb-2.img"));
+        std::fs::write(dir.join("sdb-2.img"), "x").unwrap();
+        assert_eq!(free_image_path(&image), dir.join("sdb-3.img"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unread_bytes_from_a_mapfile() {
+        let map = "# Mapfile. Created by GNU ddrescue\n# current_pos  status  pass\n\
+                   0x00927E00     +               1\n#      pos        size  status\n\
+                   0x00000000  0x00927000  +\n0x00927000  0x00000200  -\n\
+                   0x00927200  0x00000C00  /\n0x00927E00  0x00000200  -\n\
+                   0x00928000  0x026D8000  +\n";
+        assert_eq!(parse_unread_bytes(map), 0x200 + 0xC00 + 0x200);
+        assert_eq!(parse_unread_bytes(""), 0);
     }
 
     #[test]
@@ -581,8 +659,8 @@ mod tests {
         assert_eq!(map, dir.join("sdb1.img.map"));
 
         let args = build_args(CarveTool::Ddrescue, &PathBuf::from("/dev/sdb1"), &dir);
-        assert_eq!(args[3], dir.join("sdb1.img").to_string_lossy());
-        assert_eq!(args[4], dir.join("sdb1.img.map").to_string_lossy());
+        assert_eq!(args[2], dir.join("sdb1.img").to_string_lossy());
+        assert_eq!(args[3], dir.join("sdb1.img.map").to_string_lossy());
         assert_eq!(hashes_report_path(&img), dir.join("sdb1.img.hashes.txt"));
     }
 
