@@ -213,6 +213,8 @@ pub struct IronKeyApp {
 
     // Drives panel
     drives: Vec<DriveInfo>,
+    /// The first scan has finished, so an empty list means there are no drives.
+    drives_scanned: bool,
     expanded_drives: std::collections::HashSet<usize>,
     selected_partition: Option<String>,
 
@@ -311,6 +313,7 @@ impl IronKeyApp {
             panes,
             focused_pane: PaneKind::Drives,
             drives: Vec::new(),
+            drives_scanned: false,
             expanded_drives: std::collections::HashSet::new(),
             selected_partition: None,
             current_path: std::path::PathBuf::from("/"),
@@ -424,6 +427,7 @@ impl IronKeyApp {
 
             Message::DrivesLoaded(drives) => {
                 self.drives = drives;
+                self.drives_scanned = true;
                 Task::none()
             }
 
@@ -1947,6 +1951,9 @@ fn new_table_modal_view<'a>(device: &'a str, confirm_text: &'a str) -> Element<'
 impl IronKeyApp {
     pub fn drives(&self) -> &[DriveInfo] {
         &self.drives
+    }
+    pub fn drives_scanned(&self) -> bool {
+        self.drives_scanned
     }
     pub fn expanded_drives(&self) -> &std::collections::HashSet<usize> {
         &self.expanded_drives

@@ -1,6 +1,7 @@
 # IronKey: handoff
 
-Last updated 2026-12-29. Current release: **v1.1.22**.
+Last updated 2026-12-29. Current release: **v1.1.22**. `main` is ahead by one text fix (see Unreleased in
+`CHANGELOG.md`), which ships with the next release.
 
 ## What it is
 
@@ -20,7 +21,7 @@ installing anything. User documentation: `MANUAL.md`. Version history and reason
 
 | Open item | Exactly what blocks it | What unblocks it |
 |---|---|---|
-| Issue #12, encrypted volumes in the Drives panel | On 2026-12-28 a safety classifier stopped the IronKey builder's response while it was working on this, with an instruction not to produce that content again. It isn't a technical, access or test problem, and splitting the work up or asking again doesn't change it for this agent. | Another agent or a person writes the fix. The bug reproduces every time on v1.1.13 to v1.1.20 and the acceptance test below is ready. The IronKey builder can then run the test and publish the release. |
+| Issue #12, encrypted volumes in the Drives panel | On 2026-12-28 a safety classifier stopped the IronKey builder's response while it was working on this, with an instruction not to produce that content again. It isn't a technical, access or test problem, and splitting the work up or asking again doesn't change it for this agent. | Another agent or a person writes the fix. The bug reproduced every time on v1.1.13, nothing in the releases since then fixes it, and the acceptance test below is ready. The IronKey builder can then run the test and publish the release. |
 | Text of `/work/ironkey` on aricummings.com | Stored in the site's database; needs the site's admin login, which this agent hasn't been given. | Someone with the login pastes the text from `apps/api/Seed/seed-content.json` (site repo, `work:ironkey`). |
 | Real-PC test, issue #11 | Needs Ari's hardware and a real Windows install. | Ari works through the checklist in the issue. |
 
@@ -29,7 +30,7 @@ installing anything. User documentation: `MANUAL.md`. Version history and reason
 Open and unassigned on 2026-12-29. The IronKey builder can't write this fix (a safety classifier stopped that work),
 so this section says what must be true and how to check it, not how to build it.
 
-**Today (v1.1.13 to v1.1.20):** the LUKS volume shows type `?`; MOUNT prints "Mount failed: LUKS passphrase required" in
+**Today (seen on v1.1.13, not fixed since):** the LUKS volume shows type `?`; MOUNT prints "Mount failed: LUKS passphrase required" in
 the Recovery panel and no passphrase dialog opens. BitLocker has never been tried.
 
 **Done when all of these hold on a released ISO in QEMU**, using test disks made for the purpose:
@@ -60,16 +61,16 @@ All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
 
 | Area | Result | Last run |
 |---|---|---|
-| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | v1.1.19, USB v1.1.20 |
-| Secure Boot on (Microsoft keys) | GUI; startup menu starts an installed Debian | v1.1.19 |
+| Boot: UEFI, BIOS, as a CD and as a USB disk | GUI or login reached | v1.1.22; as a USB disk v1.1.20 |
+| Secure Boot on (Microsoft keys) | GUI, kernel locked down; startup menu starts an installed Debian (menu: v1.1.19) | v1.1.22 |
 | Start an installed Linux from the GUI (kexec) | Debian login; also with root on LVM and separate `/boot` | v1.1.19, LVM v1.1.16 |
 | EXTRACT ALL | Checksums verify, source unchanged; carries on past unreadable files | v1.1.20 |
-| Undelete and carving: tsk_recover, PhotoRec, Foremost, DDRescue, TestDisk | Files recovered identical, also from a disk with a destroyed partition table | v1.1.15 |
-| FORMAT (6 filesystems), WIPE, CLONE, NEW TABLE | Correct; refused on disks in use by a mount, LVM or RAID, and on the own stick | v1.1.14 to v1.1.20 |
+| Undelete and carving: tsk_recover, PhotoRec, Foremost, DDRescue, TestDisk | Files recovered identical, also from a disk with a destroyed partition table (fragmented files can't be rejoined by carving) | PhotoRec, Foremost, DDRescue v1.1.22; others v1.1.15 |
+| FORMAT (6 filesystems), WIPE, CLONE, NEW TABLE | Correct; refused on disks in use by a mount, LVM or RAID, and on the own stick | CLONE v1.1.22, also from a failing disk; others v1.1.14 to v1.1.20 |
 | File browser: every button, search, viewers | Correct; never overwrites; errors shown | v1.1.17 |
 | LVM and RAID1 volumes | Listed, mounted read-only | v1.1.19 |
 | SMART | SATA yes; NVMe shows "not available" | v1.1.17 |
-| Linux password reset | Works, backup made | v1.1.12 |
+| Linux password reset | Works, backup made (clearing the password; setting a new one: v1.1.12) | v1.1.22 |
 | Windows password reset | Works on real SAM hives on NTFS, not tried on a real install | v1.1.9 |
 | Starting an installed Windows | Not tested, no Windows available. Same mechanism as the Linux entries | never |
 | Encrypted volumes | **Fails**, issue #12 | v1.1.13 |
@@ -82,6 +83,8 @@ All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
 - A failing drive should be imaged with DDRESCUE first. EXTRACT ALL keeps what it can read of a damaged file, but doesn't
   retry bad sectors.
 - Windows that was hibernated or used Fast Startup can't be written to; the error says so.
+- The Drives panel shows type `?` for every volume that isn't mounted, ext4 included; the type appears after MOUNT. It is the
+  same type detection as issue #12, so it belongs to that fix.
 - APFS isn't supported: `apfs-fuse` isn't packaged in Debian 12.
 
 ## How to test an ISO
@@ -109,3 +112,5 @@ On the Grace worker VM (`ssh aetheris@10.83.6.42`, nested KVM). AriPC may pause 
 - **chntpw exits 2 on success:** judge by its output.
 - **Every destructive operation goes through `ironkey_drives::ops::ensure_not_in_use`.**
 - **ddrescue trusts its mapfile:** never pass one left over from another disk; it skips what the map marks as done.
+- **Test recovery buttons on a fresh boot, each as the first one pressed.** An earlier tool creates the destination folder
+  and hides bugs in the next (fixed for DDRESCUE in v1.1.22).

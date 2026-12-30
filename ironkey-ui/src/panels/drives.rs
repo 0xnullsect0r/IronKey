@@ -34,12 +34,12 @@ pub fn view(app: &IronKeyApp) -> Element<'_, Message> {
     }
 
     if app.drives().is_empty() {
-        items.push(
-            text("Scanning drives…")
-                .size(13)
-                .color(theme::TEXT_SECONDARY)
-                .into(),
-        );
+        let message = if app.drives_scanned() {
+            "No drives found. A drive you connect appears here."
+        } else {
+            "Scanning drives…"
+        };
+        items.push(text(message).size(13).color(theme::TEXT_SECONDARY).into());
     }
 
     let scroll =

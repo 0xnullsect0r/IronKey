@@ -608,8 +608,11 @@ Select the **source partition in the Drives panel first** (the panel shows
 directory* field. Then choose a tool:
 
 - **DDRESCUE IMAGE** — `ddrescue` fault-tolerant block imaging of a failing device,
-  writing an image plus a resumable mapfile into the destination. This is the tool to
-  reach for first on failing/clicking drives: it images what it can and can resume.
+  writing `<device>.img` plus its mapfile into the destination. This is the tool to
+  reach for first on failing/clicking drives: it images what it can and says how much
+  couldn't be read. Every press starts a new image (`sdb-2.img`). To resume one that was
+  interrupted, run `ddrescue /dev/sdb sdb.img sdb.img.map` in the Terminal, after checking
+  that `/dev/sdb` is still the same disk.
 - **PHOTOREC** — signature-based file carving (runs non-interactively, recovering every
   supported file type) into `photorec.1/` in the destination; later runs get the next number.
 - **FOREMOST** — header/footer file carving into `foremost_<timestamp>/` in the destination.
