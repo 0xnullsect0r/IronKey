@@ -22,6 +22,7 @@ GUI steps were done by clicking the real GUI; results were read from the disk im
 | RESET LINUX PW, clearing the password | PASS: `/etc/shadow` cleared for that user only, backup written, `e2fsck -fn` clean |
 | **LUKS volume: unlock, mount read-only, extract** | **NOT RUN: not supported from the Drives panel yet, issue #12** |
 | **BitLocker volume: unlock, mount read-only, extract** | **NOT RUN: not supported from the Drives panel yet, issue #12** |
+| Boot from the real P515 USB stick through GRUB and Ventoy, in QEMU, to the GUI | PASS; the ISO on the stick matches the checksum |
 | Windows password reset | Not run on this version (last: v1.1.9, on real SAM hives) |
 | Starting an installed Windows, real PC | Never run, issue #11 |
 
