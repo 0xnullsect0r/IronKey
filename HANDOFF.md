@@ -58,6 +58,7 @@ later the button row is at y=742 on the 1280x800 screen.
 ## Tested, and on which version
 
 All in QEMU, on the released ISO unless noted. Real hardware is issue #11.
+Details of the v1.1.22 run: `TEST-LOG.md`.
 
 | Area | Result | Last run |
 |---|---|---|
